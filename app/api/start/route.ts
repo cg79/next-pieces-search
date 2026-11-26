@@ -7,7 +7,7 @@ import {
   updateJob,
 } from "../../../lib/store";
 import { clearPieceSearches, clearSearches } from "../../../lib/search-log";
-import { localTasks } from "../../../lib/local-search";
+import { localTasks, localTerms } from "../../../lib/local-search";
 import { PARTS_SITES } from "@/shared/service-auto/parts-search";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
@@ -69,6 +69,8 @@ export async function POST(request: Request) {
     )
       throw new Error("INVALID_REQUEST");
     if (job.state === "finished" && job.local) {
+      // Recompute terms so a search saved before a term-order change picks up the current order.
+      job.details = job.details?.map((d) => ({ ...d, terms: localTerms(d) }));
       job.pending = localTasks(job.details ?? [], body.sites as string[]);
       job.state = "queued";
       delete job.error;

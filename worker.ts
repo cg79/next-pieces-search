@@ -238,7 +238,7 @@ async function tick(job: LocalJob) {
             job.updatedAt = Date.now();
             await addLog(
               job,
-              `${label}: autentificare reușită, conectat la catalog; execut căutarea.`,
+              `${label}: autentificare reușită, conectat la catalog; execut căutarea după: ${task.terms.map((t) => `„${t}”`).join(", ")}.`,
               "success",
             );
             timeout = setTimeout(() => controller.abort(), 150_000);
@@ -275,8 +275,8 @@ async function tick(job: LocalJob) {
                   `${label}: termenul „${term}” a eșuat după ${Date.now() - started} ms: ${reason}.`,
                   "error",
                 );
+                // A failed term (e.g. timeout) does not stop the search: the next term is tried.
                 if (
-                  !useAgent ||
                   controller.signal.aborted ||
                   classifySearchError(failure) === "AUTH_REQUIRED"
                 )
@@ -285,7 +285,7 @@ async function tick(job: LocalJob) {
                 return null;
               },
             );
-            if (found === null) break;
+            if (found === null) continue;
             recordSearch({
               runGuid: job.runGuid,
               pieceGuid: task.pieceGuid,
@@ -305,7 +305,11 @@ async function tick(job: LocalJob) {
                 .slice(0, 10)
                 .map((value) => safeCandidate(value, task.siteId));
           }
-          if (!useAgent || controller.signal.aborted) return [];
+          if (controller.signal.aborted) return [];
+          if (!useAgent) {
+            if (scraperFailure !== undefined) throw scraperFailure;
+            return [];
+          }
           await addLog(
             job,
             `${label}: scraperul nu a găsit rezultate; pornesc agentul.`,

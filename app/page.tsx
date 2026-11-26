@@ -47,7 +47,7 @@ const money = (value: unknown, currency: unknown, vat: unknown) =>
     : "—";
 function Searches({ searches }: { searches: LoggedSearch[] }) {
   if (searches.length === 0)
-    return <p className="note">Niciun rezultat încă.</p>;
+    return <p className="note">Nicio ofertă găsită.</p>;
   return (
     <div className="log">
       {searches.map((search) => (
@@ -57,7 +57,8 @@ function Searches({ searches }: { searches: LoggedSearch[] }) {
           </h3>
           <p>
             {new Date(search.started_at).toLocaleString("ro-RO")} ·{" "}
-            {search.duration_ms} ms · {search.result_count} rezultate
+            {search.duration_ms} ms
+            {search.result_count > 0 && ` · ${search.result_count} rezultate`}
           </p>
           {search.error && <p role="alert">{search.error}</p>}
           {search.results.length > 0 && (
@@ -148,7 +149,7 @@ export default async function Page({
   );
   return (
     <main>
-      <LiveStatus active={ready && active.length > 0} />
+      <LiveStatus />
       <header>
         <div className="brand-group">
           <span className="brand">FullSD / Service auto</span>
@@ -297,12 +298,14 @@ export default async function Page({
                               }}
                               suppliers={group.rows.map((d) => {
                                 const prefix = `${d.pieceName} · ${d.siteId}: `;
+                                // Searches without offers stay in the log, not in the results.
                                 const searches = searchesFor(
                                   job.runGuid,
                                 ).filter(
                                   (s) =>
                                     s.piece_name === d.pieceName &&
-                                    s.site_id === d.siteId,
+                                    s.site_id === d.siteId &&
+                                    (s.result_count > 0 || s.error),
                                 );
                                 return {
                                   siteId: d.siteId,
@@ -310,7 +313,10 @@ export default async function Page({
                                     PARTS_SITES.find((s) => s.id === d.siteId)
                                       ?.name ?? d.siteId,
                                   terms: d.terms,
-                                  resultCount: searches.length,
+                                  resultCount: searches.reduce(
+                                    (n, s) => n + s.result_count,
+                                    0,
+                                  ),
                                   results: <Searches searches={searches} />,
                                   log: (job.log ?? [])
                                     .filter((e) => e.message.startsWith(prefix))

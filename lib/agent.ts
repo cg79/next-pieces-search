@@ -7,7 +7,10 @@ import { z } from "zod";
 import type { Page } from "@playwright/test";
 import type { IPartSearchResult } from "../src/server/parts-scraper/facade";
 import { isAllowedSupplierUrl } from "../src/server/parts-scraper/hosted/browser-scope";
-import type { PartsSiteId } from "@/shared/service-auto/parts-search";
+import {
+  PARTS_SITES,
+  type PartsSiteId,
+} from "@/shared/service-auto/parts-search";
 
 // Fallback for when the deterministic scraper finds nothing or breaks. Works in the same
 // supplier tab the scraper used. It never sees credentials, never leaves the supplier
@@ -42,41 +45,43 @@ export interface AgentOptions {
 async function snapshot(
   page: Page,
 ): Promise<{ text: string; elements: PageElement[] }> {
-  return page.evaluate((limit) => {
-    const visible = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    };
-    const elements = [
-      ...document.querySelectorAll("a[href],button,input,textarea,select"),
-    ]
-      .filter((el) => {
-        const type = (el as HTMLInputElement).type;
-        return visible(el) && type !== "password" && type !== "hidden";
-      })
-      .slice(0, 80)
-      .map((el, id) => {
-        el.setAttribute("data-agent-id", String(id));
-        const input = el as HTMLInputElement;
-        return {
-          id,
-          tag: el.tagName.toLowerCase(),
-          type: input.type ?? "",
-          label: (
-            el.textContent ||
-            input.placeholder ||
-            input.name ||
-            input.getAttribute("aria-label") ||
-            ""
-          )
-            .trim()
-            .slice(0, 80),
-          href: (el as HTMLAnchorElement).href ?? "",
-        };
-      });
-    return { text: document.body.innerText.slice(0, limit), elements };
-  }, PAGE_LIMIT);
+  return page.evaluate(readPage, PAGE_LIMIT);
 }
+// Runs inside the browser. No named inner functions: tsx's keepNames would wrap them in
+// `__name(...)`, which does not exist in the page ("ReferenceError: __name is not defined").
+export const readPage = (limit: number) => {
+  const elements = [
+    ...document.querySelectorAll("a[href],button,input,textarea,select"),
+  ]
+    .filter((el) => {
+      const type = (el as HTMLInputElement).type;
+      const r = el.getBoundingClientRect();
+      return (
+        r.width > 0 && r.height > 0 && type !== "password" && type !== "hidden"
+      );
+    })
+    .slice(0, 80)
+    .map((el, id) => {
+      el.setAttribute("data-agent-id", String(id));
+      const input = el as HTMLInputElement;
+      return {
+        id,
+        tag: el.tagName.toLowerCase(),
+        type: input.type ?? "",
+        label: (
+          el.textContent ||
+          input.placeholder ||
+          input.name ||
+          input.getAttribute("aria-label") ||
+          ""
+        )
+          .trim()
+          .slice(0, 80),
+        href: (el as HTMLAnchorElement).href ?? "",
+      };
+    });
+  return { text: document.body.innerText.slice(0, limit), elements };
+};
 /** Browser actions the agent may use. Every action is checked against the supplier-site rules. */
 export function agentActions(page: Page, siteId: PartsSiteId) {
   let elements: PageElement[] = [];
@@ -252,7 +257,7 @@ export async function runAgent(
   const { ANTHROPIC_API_KEY: _key, ...env } = process.env;
   try {
     for await (const message of query({
-      prompt: `Supplier: ${siteId}. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. The scraper found nothing; try the search yourself and report what the page shows.`,
+      prompt: `Supplier: ${siteId}. Catalogue address: ${PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. The scraper found nothing; try the search yourself and report what the page shows.`,
       options: {
         systemPrompt: SYSTEM,
         model: options.model,

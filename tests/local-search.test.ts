@@ -37,7 +37,7 @@ test("editing a local search updates every supplier row, the terms and the log p
     { pieceName: "Filtru", code: "W712", brand: "MANN", vin: "" },
     ["materom"],
   );
-  assert.deepEqual(job.details![0]!.terms, ["W712", "Filtru MANN W712"]);
+  assert.deepEqual(job.details![0]!.terms, ["Filtru", "W712"]);
   job.log = [{ at: 1, level: "info", message: "Filtru · materom: gata" }];
   editLocalJob(job, {
     pieceName: "Filtru ulei",
@@ -45,7 +45,7 @@ test("editing a local search updates every supplier row, the terms and the log p
     brand: "MANN",
     vin: "V1",
   });
-  assert.deepEqual(job.details![0]!.terms, ["W713", "Filtru ulei MANN W713"]);
+  assert.deepEqual(job.details![0]!.terms, ["Filtru ulei", "W713"]);
   assert.equal(job.details![0]!.vin, "V1");
   assert.equal(job.log![0]!.message, "Filtru ulei · materom: gata");
 });

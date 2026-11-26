@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Page } from "@playwright/test";
-import { agentActions, toResult } from "../lib/agent";
+import { agentActions, readPage, toResult } from "../lib/agent";
 function fakePage() {
   const calls: string[] = [];
   let url = "https://www3.eoriginal.ro/#/";
@@ -71,4 +71,7 @@ test("agent actions stay in the tab, refuse ordering and off-site moves, and res
     { code: r.code, price: r.price?.value, stock: r.stock.status, raw: r.raw },
     { code: "W712", price: 25, stock: "available", raw: { source: "agent" } },
   );
+});
+test("the in-page snapshot has no helper that breaks inside the browser", () => {
+  assert.ok(!String(readPage).includes("__name"));
 });

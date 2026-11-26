@@ -185,7 +185,7 @@ async function performSearch(
     }
 
     const pricesById = await collectPrices(page, new Set(rIDs), captured);
-    const sourceUrl = `${BASE_URL}/search/#/?term=${encodeURIComponent(term)}`;
+    const sourceUrl = `${BASE_URL}/search/#/search?term=${encodeURIComponent(term)}`;
 
     return mapEoriginalArticles(articlesById, pricesById).map((result) => ({
       ...result,

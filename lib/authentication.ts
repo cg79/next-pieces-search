@@ -88,7 +88,7 @@ export async function waitForOperator(
     deadline,
     message: invalid
       ? "Catalogul nu este încă accesibil. Termină autentificarea în browser, apoi confirmă din nou."
-      : "Autentifică-te în fereastra furnizorului. Completează CAPTCHA/2FA personal, apoi confirmă aici.",
+      : "Autentifică-te în fereastra furnizorului (CAPTCHA/2FA le completezi tu). Căutarea continuă singură după autentificare; poți și confirma aici.",
   };
   job.updatedAt = Date.now();
   await updateJob(job);

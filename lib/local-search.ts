@@ -20,13 +20,9 @@ export interface LocalPiece {
   brand: string;
   vin: string;
 }
-/** Code first (most precise), then the full description. */
+/** Piece name first, then the code. */
 export const localTerms = (p: LocalPiece) => [
-  ...new Set(
-    [p.code, [p.pieceName, p.brand, p.code].filter(Boolean).join(" ")].filter(
-      Boolean,
-    ),
-  ),
+  ...new Set([p.pieceName, p.code].filter(Boolean)),
 ];
 export function newLocalJob(piece: LocalPiece, sites: string[]): LocalJob {
   const details = sites.map((siteId) => ({

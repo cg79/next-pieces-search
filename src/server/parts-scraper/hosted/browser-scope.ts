@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   chromium,
@@ -93,6 +94,12 @@ export async function catalogReady(
   } catch {
     return false;
   }
+}
+// Bring the sign-in tab to the front; on macOS also raise the Chrome app itself.
+async function raiseWindow(page: Page, attached: boolean) {
+  await page.bringToFront?.().catch(() => undefined);
+  if (attached && process.platform === "darwin")
+    execFile("open", ["-a", "Google Chrome"], () => undefined);
 }
 const scopes = new AsyncLocalStorage<BrowserScope>();
 export const isHostedSearch = () => scopes.getStore() !== undefined;
@@ -324,7 +331,30 @@ export async function withHostedBrowser<T>(
         try {
           while (true) {
             if (authSignal.aborted) throw new Error("SEARCH_ABORTED");
-            await options.onAuthentication(deadline, authSignal, invalid);
+            await raiseWindow(page, scope.attached === true);
+            // Poll the page: once the catalogue is reachable the operator wait ends by itself.
+            const detected = new AbortController();
+            let checking = false;
+            const poll = setInterval(() => {
+              if (checking) return;
+              checking = true;
+              void catalogReady(page, scope.siteId)
+                .then((ok) => ok && detected.abort())
+                .catch(() => undefined)
+                .finally(() => (checking = false));
+            }, 2000);
+            try {
+              await options.onAuthentication(
+                deadline,
+                AbortSignal.any([authSignal, detected.signal]),
+                invalid,
+              );
+            } catch (error) {
+              if (!detected.signal.aborted || authSignal.aborted) throw error;
+              await options.onNotice?.("autentificare detectată automat.");
+            } finally {
+              clearInterval(poll);
+            }
             if (await catalogReady(page, scope.siteId)) break;
             invalid = true;
           }
