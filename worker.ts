@@ -227,7 +227,8 @@ async function tick(job: LocalJob) {
           onAuthentication: async (deadline, signal, invalid) => {
             await addLog(
               job,
-              `${label}: ${invalid ? "sesiunea salvată nu mai e valabilă; " : ""}e nevoie de autentificare în browser (operator).`,
+              `${label}: ${invalid ? "sesiunea salvată nu mai e valabilă; " : ""}se așteaptă autentificarea în browser (operator).`,
+              "error",
             );
             return waitForOperator(job, task.siteId, deadline, signal, invalid);
           },
@@ -237,7 +238,8 @@ async function tick(job: LocalJob) {
             job.updatedAt = Date.now();
             await addLog(
               job,
-              `${label}: conectat la catalog, execut căutarea.`,
+              `${label}: autentificare reușită, conectat la catalog; execut căutarea.`,
+              "success",
             );
             timeout = setTimeout(() => controller.abort(), 150_000);
           },

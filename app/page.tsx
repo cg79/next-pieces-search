@@ -7,12 +7,28 @@ import AccountsForm from "./accounts-form";
 import { claudeLoggedIn } from "../lib/claude-login";
 import { searchesFor, type LoggedSearch } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
-import PieceTabs from "./piece-tabs";
+import PieceCard from "./piece-card";
 import DeleteSearchButton from "./delete-search-button";
 import LocalSearchForm from "./local-search-form";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
 export const dynamic = "force-dynamic";
+// FullSD sends one row per piece and supplier; show each piece once with its suppliers.
+const pieceGroups = (job: LocalJob) => {
+  const groups = new Map<
+    string,
+    NonNullable<LocalJob["details"]>[number] & {
+      rows: NonNullable<LocalJob["details"]>;
+    }
+  >();
+  for (const d of job.details ?? []) {
+    const key = JSON.stringify([d.pieceName, d.code, d.brand, d.vin]);
+    const group = groups.get(key) ?? { ...d, rows: [] };
+    group.rows.push(d);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+};
 const stateLabel = (job: LocalJob) =>
   job.state === "finished"
     ? "Finalizată sau anulată"
@@ -270,33 +286,51 @@ export default async function Page({
                       <code>{job.runGuid}</code>
                       {job.details?.length ? (
                         <div className="details">
-                          {job.details.map((d, i) => {
-                            const prefix = `${d.pieceName} · ${d.siteId}: `;
-                            const searches = searchesFor(job.runGuid).filter(
-                              (s) =>
-                                s.piece_name === d.pieceName &&
-                                s.site_id === d.siteId,
-                            );
-                            return (
-                              <PieceTabs
-                                key={i}
-                                detail={d}
-                                resultCount={searches.length}
-                                results={<Searches searches={searches} />}
-                                runGuid={job.runGuid}
-                                code={code}
-                                busy={["running", "awaiting_auth"].includes(
-                                  job.state,
-                                )}
-                                log={(job.log ?? [])
-                                  .filter((e) => e.message.startsWith(prefix))
-                                  .map((e) => ({
-                                    ...e,
-                                    message: e.message.slice(prefix.length),
-                                  }))}
-                              />
-                            );
-                          })}
+                          {pieceGroups(job).map((group) => (
+                            <PieceCard
+                              key={`${group.pieceName}|${group.code}|${group.brand}|${group.vin}`}
+                              piece={{
+                                pieceName: group.pieceName,
+                                code: group.code,
+                                brand: group.brand,
+                                vin: group.vin,
+                              }}
+                              suppliers={group.rows.map((d) => {
+                                const prefix = `${d.pieceName} · ${d.siteId}: `;
+                                const searches = searchesFor(
+                                  job.runGuid,
+                                ).filter(
+                                  (s) =>
+                                    s.piece_name === d.pieceName &&
+                                    s.site_id === d.siteId,
+                                );
+                                return {
+                                  siteId: d.siteId,
+                                  name:
+                                    PARTS_SITES.find((s) => s.id === d.siteId)
+                                      ?.name ?? d.siteId,
+                                  terms: d.terms,
+                                  resultCount: searches.length,
+                                  results: <Searches searches={searches} />,
+                                  log: (job.log ?? [])
+                                    .filter((e) => e.message.startsWith(prefix))
+                                    .map((e) => ({
+                                      ...e,
+                                      message: e.message.slice(prefix.length),
+                                    })),
+                                };
+                              })}
+                              editable={
+                                Boolean(job.local) &&
+                                ["finished", "blocked"].includes(job.state)
+                              }
+                              runGuid={job.runGuid}
+                              code={code}
+                              busy={["running", "awaiting_auth"].includes(
+                                job.state,
+                              )}
+                            />
+                          ))}
                         </div>
                       ) : null}
                       {job.started === false && job.state === "queued" && (

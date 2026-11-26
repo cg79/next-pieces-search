@@ -1,0 +1,169 @@
+"use client";
+import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import ModalDlg from "./modal-dlg";
+import ClearLogButton from "./clear-log-button";
+import Tabs, { Tab } from "./tabs";
+interface Entry {
+  at: number;
+  level: "info" | "error" | "success";
+  message: string;
+}
+export interface Supplier {
+  siteId: string;
+  name: string;
+  terms: string[];
+  results: ReactNode;
+  resultCount: number;
+  log: Entry[];
+}
+interface Piece {
+  pieceName: string;
+  code: string;
+  brand: string;
+  vin: string;
+}
+const FIELDS = [
+  ["pieceName", "Piesă"],
+  ["code", "Cod"],
+  ["brand", "Marcă"],
+  ["vin", "VIN"],
+] as const;
+// One piece: its details once, then one tab per supplier with "Rezultate" and "Jurnal".
+export default function PieceCard({
+  piece,
+  suppliers,
+  runGuid,
+  code,
+  busy,
+  editable,
+}: {
+  piece: Piece;
+  suppliers: Supplier[];
+  runGuid: string;
+  code: string;
+  busy: boolean;
+  editable: boolean;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(piece);
+  const [error, setError] = useState(false);
+  const [supplierTab, setSupplierTab] = useState(0);
+  const [inner, setInner] = useState<Record<string, number>>({});
+  async function save() {
+    setError(false);
+    try {
+      const response = await fetch("/api/local-search", {
+        method: "POST",
+        credentials: "omit",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Parts-Local-Code": code,
+        },
+        body: JSON.stringify({ runGuid, ...draft }),
+      });
+      if (!response.ok) throw new Error();
+      router.refresh();
+    } catch {
+      setError(true);
+      return false;
+    }
+  }
+  return (
+    <div className="piece">
+      <dl>
+        {FIELDS.map(([key, label]) => (
+          <div key={key} style={{ display: "contents" }}>
+            <dt>{label}</dt>
+            <dd>{piece[key] || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      {editable && (
+        <div className="edit-row">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              setDraft(piece);
+              setEditing(true);
+            }}
+          >
+            Editează
+          </button>
+        </div>
+      )}
+      <Tabs
+        idPrefix={`${runGuid}-${piece.code}-suppliers`}
+        tabIndex={Math.min(supplierTab, suppliers.length - 1)}
+        tabIndexChanged={setSupplierTab}
+      >
+        {suppliers.map((s) => (
+          <Tab key={s.siteId} title={s.name}>
+            <p className="note">Termeni: {s.terms.join(", ")}</p>
+            <Tabs
+              idPrefix={`${runGuid}-${s.siteId}`}
+              tabIndex={inner[s.siteId] ?? 0}
+              tabIndexChanged={(i) => setInner({ ...inner, [s.siteId]: i })}
+            >
+              <Tab title={`Rezultate (${s.resultCount})`}>{s.results}</Tab>
+              <Tab title={`Jurnal (${s.log.length})`}>
+                {s.log.length === 0 ? (
+                  <p className="note">Nicio înregistrare încă.</p>
+                ) : (
+                  <div className="log">
+                    <ol>
+                      {s.log.map((entry, i) => (
+                        <li
+                          key={i}
+                          className={entry.level === "info" ? "" : entry.level}
+                        >
+                          <time>
+                            {new Date(entry.at).toLocaleTimeString("ro-RO")}
+                          </time>{" "}
+                          {entry.message}
+                        </li>
+                      ))}
+                    </ol>
+                    <div className="job-actions center">
+                      <ClearLogButton
+                        runGuid={runGuid}
+                        pieceName={piece.pieceName}
+                        siteId={s.siteId}
+                        code={code}
+                        disabled={busy}
+                      />
+                    </div>
+                  </div>
+                )}
+              </Tab>
+            </Tabs>
+          </Tab>
+        ))}
+      </Tabs>
+      <ModalDlg
+        title={`Editează: ${piece.pieceName || piece.code}`}
+        isOpen={editing}
+        setIsOpen={setEditing}
+        onAccept={save}
+        acceptDisabled={!(draft.pieceName.trim() || draft.code.trim())}
+      >
+        <div className="piece-fields">
+          {FIELDS.map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input
+                maxLength={200}
+                value={draft[key]}
+                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
+        {error && <p role="alert">Nu am putut salva modificările.</p>}
+      </ModalDlg>
+    </div>
+  );
+}

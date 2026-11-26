@@ -56,7 +56,7 @@ export interface LocalJob {
     terms: string[];
   }[];
   /** What the worker did for this search, newest last (capped). Never holds credentials. */
-  log?: { at: number; level: "info" | "error"; message: string }[];
+  log?: { at: number; level: "info" | "error" | "success"; message: string }[];
   error?: string;
   pendingResult?: Record<string, unknown>;
 }
@@ -120,7 +120,7 @@ export const removeJob = (guid: string) =>
 export async function addLog(
   job: LocalJob,
   message: string,
-  level: "info" | "error" = "info",
+  level: "info" | "error" | "success" = "info",
 ) {
   job.log = [
     ...(job.log ?? []),

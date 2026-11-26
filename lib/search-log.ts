@@ -149,3 +149,9 @@ export const clearPieceSearches = (
     pieceName,
     siteId,
   );
+export const renamePiece = (runGuid: string, from: string, to: string) =>
+  db()
+    .prepare(
+      "UPDATE searches SET piece_name = ? WHERE run_guid = ? AND piece_name IS ?",
+    )
+    .run(to, runGuid, from);

@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
-import { newLocalJob } from "../../../lib/local-search";
+import { editLocalJob, newLocalJob } from "../../../lib/local-search";
+import { renamePiece } from "../../../lib/search-log";
 import { PARTS_SITES } from "@/shared/service-auto/parts-search";
-import { enqueue, pairingCode } from "../../../lib/store";
+import { enqueue, jobs, pairingCode, updateJob } from "../../../lib/store";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -20,21 +21,41 @@ export async function POST(request: Request) {
         { error: "NOT_AUTHORIZED" },
         { status: 403, headers },
       );
-    const body = (await readBoundedJson(request, 2048)) as {
-      term?: unknown;
-      sites?: unknown;
+    const body = (await readBoundedJson(request, 4096)) as Record<
+      string,
+      unknown
+    >;
+    const field = (name: string) => {
+      const value = body[name] ?? "";
+      if (typeof value !== "string" || value.length > 200)
+        throw new Error("INVALID_REQUEST");
+      return value.trim();
     };
-    const term = typeof body.term === "string" ? body.term.trim() : "";
+    const piece = {
+      pieceName: field("pieceName"),
+      code: field("code"),
+      brand: field("brand"),
+      vin: field("vin"),
+    };
+    if (!piece.pieceName && !piece.code) throw new Error("INVALID_REQUEST");
+    if (typeof body.runGuid === "string") {
+      // Edit: only idle local searches (the worker owns running ones).
+      const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
+      if (!job?.local || !["finished", "blocked"].includes(job.state))
+        return Response.json({ error: "BUSY" }, { status: 409, headers });
+      const oldName = editLocalJob(job, piece);
+      renamePiece(job.runGuid, oldName, piece.pieceName);
+      await updateJob(job);
+      return Response.json({ saved: true }, { headers });
+    }
     const known = PARTS_SITES.map((site) => site.id as string);
     if (
-      !term ||
-      term.length > 200 ||
       !Array.isArray(body.sites) ||
       body.sites.length === 0 ||
       !body.sites.every((id) => known.includes(id))
     )
       throw new Error("INVALID_REQUEST");
-    await enqueue(newLocalJob(term, body.sites as string[]));
+    await enqueue(newLocalJob(piece, body.sites as string[]));
     return Response.json({ started: true }, { headers });
   } catch {
     return Response.json(

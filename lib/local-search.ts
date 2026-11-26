@@ -14,14 +14,25 @@ export const localTasks = (details: Details, sites: string[]) =>
       serviceGuid: "local",
       connectionRevision: "local",
     }));
-export function newLocalJob(term: string, sites: string[]): LocalJob {
+export interface LocalPiece {
+  pieceName: string;
+  code: string;
+  brand: string;
+  vin: string;
+}
+/** Code first (most precise), then the full description. */
+export const localTerms = (p: LocalPiece) => [
+  ...new Set(
+    [p.code, [p.pieceName, p.brand, p.code].filter(Boolean).join(" ")].filter(
+      Boolean,
+    ),
+  ),
+];
+export function newLocalJob(piece: LocalPiece, sites: string[]): LocalJob {
   const details = sites.map((siteId) => ({
-    pieceName: term,
+    ...piece,
     siteId,
-    code: term,
-    brand: "",
-    vin: "",
-    terms: [term],
+    terms: localTerms(piece),
   }));
   return {
     runGuid: randomUUID(),
@@ -35,6 +46,29 @@ export function newLocalJob(term: string, sites: string[]): LocalJob {
     pending: localTasks(details, sites),
     updatedAt: Date.now(),
   };
+}
+/** A local job is one piece searched on several suppliers: the edit applies to all of them. */
+export function editLocalJob(job: LocalJob, piece: LocalPiece) {
+  const oldName = job.details?.[0]?.pieceName ?? "";
+  job.details = (job.details ?? []).map((d) => ({
+    ...d,
+    ...piece,
+    terms: localTerms(piece),
+  }));
+  // Log lines are matched to a piece by their "<piece> · <site>: " prefix.
+  job.log = job.log?.map((e) => {
+    const old = job
+      .details!.map((d) => `${oldName} · ${d.siteId}: `)
+      .find((prefix) => e.message.startsWith(prefix));
+    const site = old?.slice(`${oldName} · `.length);
+    return old
+      ? {
+          ...e,
+          message: `${piece.pieceName} · ${site}${e.message.slice(old.length)}`,
+        }
+      : e;
+  });
+  return oldName;
 }
 /** Stands in for FullSD's agent API for local jobs. Mutates the job; the caller saves it. */
 export function localCall(job: LocalJob, body: Record<string, unknown>) {

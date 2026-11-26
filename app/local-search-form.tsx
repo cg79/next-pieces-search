@@ -16,7 +16,12 @@ export default function LocalSearchForm({
   ready: boolean;
 }) {
   const router = useRouter();
-  const [term, setTerm] = useState("");
+  const [piece, setPiece] = useState({
+    pieceName: "",
+    code: "",
+    brand: "",
+    vin: "",
+  });
   const [selected, setSelected] = useState(
     sites.filter((site) => site.ready).map((site) => site.id),
   );
@@ -34,10 +39,10 @@ export default function LocalSearchForm({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ term, sites: selected }),
+        body: JSON.stringify({ ...piece, sites: selected }),
       });
       if (!response.ok) throw new Error();
-      setTerm("");
+      setPiece({ pieceName: "", code: "", brand: "", vin: "" });
       router.refresh();
     } catch {
       setError("Nu am putut porni căutarea. Verifică datele introduse.");
@@ -47,17 +52,34 @@ export default function LocalSearchForm({
   }
   return (
     <form onSubmit={(e) => void submit(e)} className="account-form">
-      <input
-        aria-label="Cod sau denumire piesă"
-        placeholder="Cod sau denumire piesă, ex. W712"
-        maxLength={200}
-        value={term}
-        onChange={(e) => setTerm(e.target.value)}
-      />
+      <div className="piece-fields">
+        {(
+          [
+            ["pieceName", "Piesă"],
+            ["code", "Cod"],
+            ["brand", "Marcă"],
+            ["vin", "VIN"],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key}>
+            {label}
+            <input
+              maxLength={200}
+              value={piece[key]}
+              onChange={(e) => setPiece({ ...piece, [key]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
       <div className="start-row">
         <button
           type="submit"
-          disabled={busy || !ready || !term.trim() || selected.length === 0}
+          disabled={
+            busy ||
+            !ready ||
+            !(piece.pieceName.trim() || piece.code.trim()) ||
+            selected.length === 0
+          }
           title={ready ? undefined : "Worker-ul local este oprit"}
         >
           Caută
