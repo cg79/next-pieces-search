@@ -35,7 +35,7 @@ test("a finished search can be restarted, a refusal is reported, and the log is 
           "x-parts-local-code": code,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ runGuid }),
+        body: JSON.stringify({ runGuid, sites: ["materom"] }),
       }),
     );
   const realFetch = globalThis.fetch;

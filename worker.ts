@@ -17,6 +17,7 @@ const { waitForOperator, commandFile } = await import("./lib/authentication");
 const { removePrivateFile, addLog } = await import("./lib/store");
 const { recordSearch } = await import("./lib/search-log");
 const { runAgent } = await import("./lib/agent");
+const { localCall } = await import("./lib/local-search");
 const { claudeLoggedIn } = await import("./lib/claude-login");
 const { getAccount, markAuthRequired } = await import("./lib/accounts");
 import type { LocalJob } from "./lib/store";
@@ -74,6 +75,7 @@ async function call<T>(
   job: LocalJob,
   body: Record<string, unknown>,
 ): Promise<T> {
+  if (job.local) return localCall(job, body) as T;
   if (!allowedOrigins().includes(job.appOrigin))
     throw new Error("NOT_AUTHORIZED");
   const response = await fetch(`${job.appOrigin}/api/cars/parts-search/agent`, {
@@ -128,7 +130,9 @@ async function tick(job: LocalJob) {
     };
     await addLog(
       job,
-      `Oprit de FullSD: ${why[assignment.reason ?? ""] ?? `stare necunoscută (${assignment.reason ?? "fără motiv"})`}.${assignment.taskErrors?.length ? ` Erori: ${assignment.taskErrors.join("; ")}.` : ""}`,
+      job.local
+        ? "Căutarea locală s-a încheiat."
+        : `Oprit de FullSD: ${why[assignment.reason ?? ""] ?? `stare necunoscută (${assignment.reason ?? "fără motiv"})`}.${assignment.taskErrors?.length ? ` Erori: ${assignment.taskErrors.join("; ")}.` : ""}`,
       assignment.reason === "completed" ? "info" : "error",
     );
     return;
@@ -147,7 +151,8 @@ async function tick(job: LocalJob) {
   // Supplier accounts live on this computer only.
   const account = await getAccount(task.siteId);
   const sessionScope = {
-    appOrigin: job.appOrigin,
+    // Local jobs have no FullSD origin; the session id needs a valid URL.
+    appOrigin: job.local ? "http://localhost:3050" : job.appOrigin,
     serviceGuid: task.serviceGuid,
     siteId: task.siteId,
     connectionRevision: account?.revision ?? "none",
@@ -186,6 +191,24 @@ async function tick(job: LocalJob) {
       });
   }, 30_000);
   try {
+    if (job.sites && !job.sites.includes(task.siteId)) {
+      // Operator unticked this supplier: report an empty result without searching.
+      await addLog(job, `${label}: furnizor debifat, căutarea e sărită.`);
+      job.pendingResult = {
+        action: "finish",
+        ...identity,
+        candidates: [],
+        queriedTerms: [],
+      };
+      await updateJob(job);
+      await call(job, job.pendingResult);
+      delete job.pendingResult;
+      await addLog(
+        job,
+        `${label}: ${job.local ? "rezultatul a fost salvat local." : "rezultatul a fost trimis către FullSD."}`,
+      );
+      return;
+    }
     let candidates: PartsSearchCandidate[] = [];
     const queriedTerms: string[] = [];
     let error: string | undefined;
@@ -370,9 +393,12 @@ async function tick(job: LocalJob) {
     for (const c of error === undefined ? candidates : [])
       await addLog(
         job,
-        `${label}: ${c.code} · ${c.name} (${c.brand}) · ${c.price ? `${c.price.value} ${c.price.currency}${c.price.withVat ? " cu TVA" : " fără TVA"}` : "preț necunoscut"} · stoc: ${c.stock.status === "available" ? `disponibil${c.stock.qty ?? "" ? ` (${c.stock.qty})` : ""}` : "întreabă furnizorul"} · livrare: ${c.delivery ?? "—"} · ${c.sourceUrl ?? "fără link"}`,
+        `${label}: ${c.code} · ${c.name} (${c.brand}) · ${c.price ? `${c.price.value} ${c.price.currency}${c.price.withVat ? " cu TVA" : " fără TVA"}` : "preț necunoscut"} · stoc: ${c.stock.status === "available" ? `disponibil${(c.stock.qty ?? "") ? ` (${c.stock.qty})` : ""}` : "întreabă furnizorul"} · livrare: ${c.delivery ?? "—"} · ${c.sourceUrl ?? "fără link"}`,
       );
-    await addLog(job, `${label}: rezultatul a fost trimis către FullSD.`);
+    await addLog(
+      job,
+      `${label}: ${job.local ? "rezultatul a fost salvat local." : "rezultatul a fost trimis către FullSD."}`,
+    );
   } finally {
     clearTimeout(timeout);
     clearInterval(leaseBeat);
@@ -392,6 +418,7 @@ try {
       try {
         await tick(job);
       } catch (error) {
+        console.error("[parts-local] tick failed:", error);
         job.error =
           (error as Error).message === "INVALID_ASSIGNMENT"
             ? "API-ul FullSD trebuie actualizat pentru autentificarea asistată. Anulează căutarea din FullSD și actualizează API-ul."

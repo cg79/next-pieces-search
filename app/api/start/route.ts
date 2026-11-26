@@ -7,6 +7,8 @@ import {
   updateJob,
 } from "../../../lib/store";
 import { clearPieceSearches, clearSearches } from "../../../lib/search-log";
+import { localTasks } from "../../../lib/local-search";
+import { PARTS_SITES } from "@/shared/service-auto/parts-search";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -30,6 +32,7 @@ export async function POST(request: Request) {
       action?: string;
       pieceName?: string;
       siteId?: string;
+      sites?: unknown;
     };
     const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
     if (!job)
@@ -58,7 +61,19 @@ export async function POST(request: Request) {
       await removeJob(job.runGuid);
       return Response.json({ deleted: true }, { headers });
     }
-    if (job.state === "finished") {
+    const known = PARTS_SITES.map((site) => site.id as string);
+    if (
+      !Array.isArray(body.sites) ||
+      body.sites.length === 0 ||
+      !body.sites.every((id) => known.includes(id))
+    )
+      throw new Error("INVALID_REQUEST");
+    if (job.state === "finished" && job.local) {
+      job.pending = localTasks(job.details ?? [], body.sites as string[]);
+      job.state = "queued";
+      delete job.error;
+      await addLog(job, "Căutare repornită de operator.");
+    } else if (job.state === "finished") {
       // Search again: ask FullSD to reopen the finished run, then queue it locally.
       const response = await fetch(
         `${job.appOrigin}/api/cars/parts-search/agent`,
@@ -92,6 +107,7 @@ export async function POST(request: Request) {
       delete job.error;
       await addLog(job, "Căutare repornită de operator.");
     }
+    job.sites = body.sites as string[];
     job.started = true;
     job.updatedAt = Date.now();
     await updateJob(job);

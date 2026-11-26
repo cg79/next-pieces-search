@@ -35,6 +35,18 @@ export interface LocalJob {
   updatedAt: number;
   /** Search runs only after the operator presses "Caută". */
   started?: boolean;
+  /** Started from this app (no FullSD): tasks come from `pending`, results stay local. */
+  local?: boolean;
+  pending?: {
+    pieceGuid: string;
+    pieceName: string;
+    siteId: string;
+    terms: string[];
+    serviceGuid: string;
+    connectionRevision: string;
+  }[];
+  /** Suppliers the operator ticked for this run; other suppliers' tasks are skipped. Unset = all. */
+  sites?: string[];
   details?: {
     pieceName: string;
     siteId: string;

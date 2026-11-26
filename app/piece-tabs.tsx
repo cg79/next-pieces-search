@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import ClearLogButton from "./clear-log-button";
 interface Entry {
   at: number;
@@ -17,17 +17,21 @@ interface Detail {
 export default function PieceTabs({
   detail,
   log,
+  results,
+  resultCount,
   runGuid,
   code,
   busy,
 }: {
   detail: Detail;
   log: Entry[];
+  results: ReactNode;
+  resultCount: number;
   runGuid: string;
   code: string;
   busy: boolean;
 }) {
-  const [tab, setTab] = useState<"details" | "log">("details");
+  const [tab, setTab] = useState<"details" | "results" | "log">("details");
   const rows: [string, string][] = [
     ["Piesă", detail.pieceName],
     ["Cod", detail.code],
@@ -50,6 +54,14 @@ export default function PieceTabs({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === "results"}
+          onClick={() => setTab("results")}
+        >
+          Rezultate ({resultCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === "log"}
           onClick={() => setTab("log")}
         >
@@ -65,6 +77,8 @@ export default function PieceTabs({
             </div>
           ))}
         </dl>
+      ) : tab === "results" ? (
+        results
       ) : log.length === 0 ? (
         <p className="note">Nicio înregistrare încă.</p>
       ) : (

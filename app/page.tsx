@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { PARTS_SITES } from "@/shared/service-auto/parts-search";
 import { jobs, pairingCode, workerAlive, allowedOrigins } from "../lib/store";
 import type { LocalJob } from "../lib/store";
 import AuthenticationActions from "./authentication-actions";
 import AccountsForm from "./accounts-form";
 import { claudeLoggedIn } from "../lib/claude-login";
-import { searchesFor } from "../lib/search-log";
+import { searchesFor, type LoggedSearch } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
 import PieceTabs from "./piece-tabs";
 import DeleteSearchButton from "./delete-search-button";
+import LocalSearchForm from "./local-search-form";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
 export const dynamic = "force-dynamic";
@@ -27,12 +29,11 @@ const money = (value: unknown, currency: unknown, vat: unknown) =>
   typeof value === "number"
     ? `${value} ${String(currency ?? "")}${vat === 1 ? " cu TVA" : vat === 0 ? " fără TVA" : ""}`
     : "—";
-function Searches({ runGuid }: { runGuid: string }) {
-  const searches = searchesFor(runGuid);
-  if (searches.length === 0) return null;
+function Searches({ searches }: { searches: LoggedSearch[] }) {
+  if (searches.length === 0)
+    return <p className="note">Niciun rezultat încă.</p>;
   return (
-    <details className="log">
-      <summary>Rezultate de la furnizori ({searches.length} căutări)</summary>
+    <div className="log">
       {searches.map((search) => (
         <div key={search.id}>
           <h3>
@@ -87,7 +88,7 @@ function Searches({ runGuid }: { runGuid: string }) {
           )}
         </div>
       ))}
-    </details>
+    </div>
   );
 }
 export default async function Page({
@@ -106,6 +107,26 @@ export default async function Page({
     accountViews(),
     claudeLoggedIn(),
   ]);
+  // Suppliers FullSD did not plan for this run are shown disabled: ticking them would search nothing.
+  const siteOptions = (job: LocalJob) =>
+    PARTS_SITES.map((site) => {
+      const view = accounts.find((a) => a.siteId === site.id);
+      const inRun =
+        !job.details?.length || job.details.some((d) => d.siteId === site.id);
+      return {
+        id: site.id,
+        name: site.name,
+        inRun,
+        ready:
+          inRun &&
+          Boolean(view?.configured && view.enabled && !view.authRequired),
+        hint: !inRun
+          ? "nu e în această căutare"
+          : !view?.configured
+            ? "fără cont"
+            : undefined,
+      };
+    });
   const active = queue.filter(
     (job) => !["finished", "blocked"].includes(job.state),
   );
@@ -113,18 +134,16 @@ export default async function Page({
     <main>
       <LiveStatus active={ready && active.length > 0} />
       <header>
-        <span className="brand">FullSD / Service auto</span>
+        <div className="brand-group">
+          <span className="brand">FullSD / Service auto</span>
+          <span className="eyebrow">CĂUTARE LOCALĂ PIESE</span>
+        </div>
         <span className={ready ? "badge ready" : "badge"}>
           {ready ? "Worker disponibil" : "Worker oprit"}
         </span>
       </header>
       <section className="intro">
-        <p className="eyebrow">CĂUTARE LOCALĂ PIESE</p>
-        <h1>
-          Furnizorii tăi.
-          <br />
-          Căutări pe calculatorul tău.
-        </h1>
+        <h1>Furnizorii tăi. Căutări pe calculatorul tău.</h1>
         <p>
           Lasă această aplicație pornită. Selectează piesele în FullSD și apasă
           „Începe căutarea”. Poți închide pagina din browser după ce cererea a
@@ -209,6 +228,26 @@ export default async function Page({
       ) : (
         <>
           <section className="card">
+            <h2>Caută acum</h2>
+            <p>
+              Caută direct la furnizori, fără FullSD. Rezultatele rămân pe acest
+              calculator.
+            </p>
+            <LocalSearchForm
+              code={code}
+              ready={ready}
+              sites={PARTS_SITES.map((site) => ({
+                id: site.id,
+                name: site.name,
+                ready: Boolean(
+                  accounts.find((a) => a.siteId === site.id)?.configured &&
+                  accounts.find((a) => a.siteId === site.id)?.enabled &&
+                  !accounts.find((a) => a.siteId === site.id)?.authRequired,
+                ),
+              }))}
+            />
+          </section>
+          <section className="card">
             <div className="row">
               <h2>Căutări locale</h2>
               <span>{active.length} active</span>
@@ -233,10 +272,17 @@ export default async function Page({
                         <div className="details">
                           {job.details.map((d, i) => {
                             const prefix = `${d.pieceName} · ${d.siteId}: `;
+                            const searches = searchesFor(job.runGuid).filter(
+                              (s) =>
+                                s.piece_name === d.pieceName &&
+                                s.site_id === d.siteId,
+                            );
                             return (
                               <PieceTabs
                                 key={i}
                                 detail={d}
+                                resultCount={searches.length}
+                                results={<Searches searches={searches} />}
                                 runGuid={job.runGuid}
                                 code={code}
                                 busy={["running", "awaiting_auth"].includes(
@@ -258,6 +304,7 @@ export default async function Page({
                           runGuid={job.runGuid}
                           code={code}
                           ready={ready}
+                          sites={siteOptions(job)}
                         />
                       )}
                       {job.state === "finished" && (
@@ -265,10 +312,10 @@ export default async function Page({
                           runGuid={job.runGuid}
                           code={code}
                           ready={ready}
+                          sites={siteOptions(job)}
                           label="Caută din nou"
                         />
                       )}
-                      <Searches runGuid={job.runGuid} />
                       <div className="job-actions">
                         <DeleteSearchButton
                           runGuid={job.runGuid}
