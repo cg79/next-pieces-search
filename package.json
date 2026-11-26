@@ -1,0 +1,33 @@
+{
+  "name": "next-pieces-search",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others \"next dev --webpack --hostname 127.0.0.1 --port 3050\" \"tsx --tsconfig tsconfig.json worker.ts\"",
+    "build": "next build --webpack",
+    "start": "concurrently --kill-others \"next start --hostname 127.0.0.1 --port 3050\" \"tsx --tsconfig tsconfig.json worker.ts\"",
+    "worker": "tsx --tsconfig tsconfig.json worker.ts",
+    "typecheck": "tsc --noEmit",
+    "install:browser": "playwright install chromium",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@playwright/test": "1.64.1",
+    "concurrently": "^9.2.1",
+    "next": "16.4.6",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "tsx": "^4.21.0",
+    "@next/env": "16.4.6"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.27",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
