@@ -1,0 +1,77 @@
+"use client";
+import { useState } from "react";
+interface Entry {
+  at: number;
+  level: "info" | "error";
+  message: string;
+}
+interface Detail {
+  pieceName: string;
+  siteId: string;
+  code: string;
+  brand: string;
+  vin: string;
+  terms: string[];
+}
+export default function PieceTabs({
+  detail,
+  log,
+}: {
+  detail: Detail;
+  log: Entry[];
+}) {
+  const [tab, setTab] = useState<"details" | "log">("details");
+  const rows: [string, string][] = [
+    ["Piesă", detail.pieceName],
+    ["Cod", detail.code],
+    ["Marcă", detail.brand],
+    ["VIN", detail.vin],
+    ["Furnizor", detail.siteId],
+    ["Termeni", detail.terms.join(", ")],
+  ];
+  return (
+    <div className="piece">
+      <div className="piece-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "details"}
+          onClick={() => setTab("details")}
+        >
+          Detalii
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "log"}
+          onClick={() => setTab("log")}
+        >
+          Jurnal ({log.length})
+        </button>
+      </div>
+      {tab === "details" ? (
+        <dl>
+          {rows.map(([label, value]) => (
+            <div key={label} style={{ display: "contents" }}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : log.length === 0 ? (
+        <p className="note">Nicio înregistrare încă.</p>
+      ) : (
+        <div className="log">
+          <ol>
+            {log.map((entry, i) => (
+              <li key={i} className={entry.level === "error" ? "error" : ""}>
+                <time>{new Date(entry.at).toLocaleTimeString("ro-RO")}</time>{" "}
+                {entry.message}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}

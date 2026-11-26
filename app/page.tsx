@@ -1,14 +1,37 @@
 import Link from "next/link";
 import { jobs, pairingCode, workerAlive, allowedOrigins } from "../lib/store";
+import type { LocalJob } from "../lib/store";
 import AuthenticationActions from "./authentication-actions";
 import AccountsForm from "./accounts-form";
 import { claudeLoggedIn } from "../lib/claude-login";
 import { searchesFor } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
+import PieceTabs from "./piece-tabs";
 import ClearLogButton from "./clear-log-button";
+import DeleteSearchButton from "./delete-search-button";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
 export const dynamic = "force-dynamic";
+const stateLabel = (job: LocalJob) =>
+  job.state === "finished"
+    ? "Finalizată sau anulată"
+    : job.state === "blocked"
+      ? "Necesită reconectare"
+      : job.state === "awaiting_auth"
+        ? "Așteaptă autentificarea în browser"
+        : job.state === "running"
+          ? "În curs"
+          : job.started === false
+            ? "Așteaptă apăsarea „Caută”"
+            : "În așteptare";
+// Log lines not tied to one piece (or when FullSD sent no piece details).
+const generalLog = (job: LocalJob) =>
+  (job.log ?? []).filter(
+    (e) =>
+      !job.details?.some((d) =>
+        e.message.startsWith(`${d.pieceName} · ${d.siteId}: `),
+      ),
+  );
 const hasSearches = (runGuid: string) => searchesFor(runGuid).length > 0;
 const money = (value: unknown, currency: unknown, vat: unknown) =>
   typeof value === "number"
@@ -85,6 +108,7 @@ export default async function Page({
   const tab = (await searchParams).tab;
   const accountsTab = tab === "accounts";
   const claudeTab = tab === "claude";
+  const pairingTab = tab === "pairing";
   const [code, ready, queue, accounts, loggedIn] = await Promise.all([
     pairingCode(),
     workerAlive(),
@@ -118,17 +142,37 @@ export default async function Page({
         </p>
       </section>
       <nav className="tabs">
-        <Link href="/" className={accountsTab || claudeTab ? "" : "active"}>
+        <Link
+          href="/"
+          className={accountsTab || claudeTab || pairingTab ? "" : "active"}
+        >
           Căutări
         </Link>
         <Link href="/?tab=accounts" className={accountsTab ? "active" : ""}>
           Conturi furnizori
         </Link>
+        <Link href="/?tab=pairing" className={pairingTab ? "active" : ""}>
+          Asociere
+        </Link>
         <Link href="/?tab=claude" className={claudeTab ? "active" : ""}>
           Agent Claude
         </Link>
       </nav>
-      {claudeTab ? (
+      {pairingTab ? (
+        <section className="card">
+          <h2>Asociază acest calculator</h2>
+          <p>
+            Copiază codul de mai jos în câmpul „Cod de asociere locală” din
+            tabul „Caută la furnizori” al aplicației principale.
+          </p>
+          <input aria-label="Cod de asociere" readOnly value={code} />
+          <p className="note">
+            Codul permite trimiterea cererilor către acest calculator.
+            Păstrează-l privat. Conturile furnizorilor se configurează în tabul
+            „Conturi furnizori” și rămân pe acest calculator.
+          </p>
+        </section>
+      ) : claudeTab ? (
         <section className="card">
           <h2>Agent Claude</h2>
           <p>
@@ -175,19 +219,6 @@ export default async function Page({
       ) : (
         <>
           <section className="card">
-            <h2>Asociază acest calculator</h2>
-            <p>
-              Copiază codul de mai jos în câmpul „Cod de asociere locală” din
-              tabul „Caută la furnizori” al aplicației principale.
-            </p>
-            <input aria-label="Cod de asociere" readOnly value={code} />
-            <p className="note">
-              Codul permite trimiterea cererilor către acest calculator.
-              Păstrează-l privat. Conturile furnizorilor se configurează mai jos
-              și rămân pe acest calculator.
-            </p>
-          </section>
-          <section className="card">
             <div className="row">
               <h2>Căutări locale</h2>
               <span>{active.length} active</span>
@@ -202,70 +233,38 @@ export default async function Page({
                   .map((job) => (
                     <li key={job.runGuid}>
                       <div className="row">
-                        <strong>
-                          {job.state === "finished"
-                            ? "Finalizată sau anulată"
-                            : job.state === "blocked"
-                              ? "Necesită reconectare"
-                              : job.state === "awaiting_auth"
-                                ? "Așteaptă autentificarea în browser"
-                                : job.state === "running"
-                                  ? "În curs"
-                                  : job.started === false
-                                    ? "Așteaptă apăsarea „Caută”"
-                                    : "În așteptare"}
-                        </strong>
+                        <strong>{stateLabel(job)}</strong>
                         <time>
                           {new Date(job.updatedAt).toLocaleString("ro-RO")}
                         </time>
                       </div>
                       <code>{job.runGuid}</code>
                       {job.details?.length ? (
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Piesă</th>
-                              <th>Cod</th>
-                              <th>Marcă</th>
-                              <th>VIN</th>
-                              <th>Furnizor</th>
-                              <th>Termeni</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {job.details.map((d, i) => (
-                              <tr key={i}>
-                                <td>{d.pieceName}</td>
-                                <td>{d.code}</td>
-                                <td>{d.brand}</td>
-                                <td>{d.vin}</td>
-                                <td>{d.siteId}</td>
-                                <td>{d.terms.join(", ")}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                        <div className="details">
+                          {job.details.map((d, i) => {
+                            const prefix = `${d.pieceName} · ${d.siteId}: `;
+                            return (
+                              <PieceTabs
+                                key={i}
+                                detail={d}
+                                log={(job.log ?? [])
+                                  .filter((e) => e.message.startsWith(prefix))
+                                  .map((e) => ({
+                                    ...e,
+                                    message: e.message.slice(prefix.length),
+                                  }))}
+                              />
+                            );
+                          })}
+                        </div>
                       ) : null}
-                      {job.started === false && job.state === "queued" && (
-                        <StartButton
-                          runGuid={job.runGuid}
-                          code={code}
-                          ready={ready}
-                        />
-                      )}
-                      {job.state === "finished" && (
-                        <StartButton
-                          runGuid={job.runGuid}
-                          code={code}
-                          ready={ready}
-                          label="Caută din nou"
-                        />
-                      )}
-                      {job.log?.length ? (
+                      {generalLog(job).length ? (
                         <details className="log">
-                          <summary>Jurnal ({job.log.length})</summary>
+                          <summary>
+                            Jurnal general ({generalLog(job).length})
+                          </summary>
                           <ol>
-                            {job.log.map((entry, i) => (
+                            {generalLog(job).map((entry, i) => (
                               <li
                                 key={i}
                                 className={
@@ -283,16 +282,43 @@ export default async function Page({
                           </ol>
                         </details>
                       ) : null}
-                      <Searches runGuid={job.runGuid} />
-                      {(job.log?.length || hasSearches(job.runGuid)) && (
-                        <ClearLogButton
+                      {job.started === false && job.state === "queued" && (
+                        <StartButton
                           runGuid={job.runGuid}
                           code={code}
-                          disabled={["running", "awaiting_auth"].includes(
-                            job.state,
-                          )}
+                          ready={ready}
                         />
                       )}
+                      {job.state === "finished" && (
+                        <StartButton
+                          runGuid={job.runGuid}
+                          code={code}
+                          ready={ready}
+                          label="Caută din nou"
+                        />
+                      )}
+                      <Searches runGuid={job.runGuid} />
+                      <div className="job-actions">
+                        {(job.log?.length || hasSearches(job.runGuid)) && (
+                          <ClearLogButton
+                            runGuid={job.runGuid}
+                            code={code}
+                            disabled={["running", "awaiting_auth"].includes(
+                              job.state,
+                            )}
+                          />
+                        )}
+                        <DeleteSearchButton
+                          runGuid={job.runGuid}
+                          code={code}
+                          disabled={
+                            !(
+                              ["finished", "blocked"].includes(job.state) ||
+                              (job.state === "queued" && job.started === false)
+                            )
+                          }
+                        />
+                      </div>
                       {job.state === "awaiting_auth" && job.authentication && (
                         <div className="auth-panel">
                           <h3>Conectare la {job.authentication.siteId}</h3>

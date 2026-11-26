@@ -1,5 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { addLog, jobs, pairingCode, updateJob } from "../../../lib/store";
+import {
+  addLog,
+  jobs,
+  pairingCode,
+  removeJob,
+  updateJob,
+} from "../../../lib/store";
 import { clearSearches } from "../../../lib/search-log";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
@@ -34,6 +40,17 @@ export async function POST(request: Request) {
       clearSearches(job.runGuid);
       await updateJob(job);
       return Response.json({ cleared: true }, { headers });
+    }
+    if (body.action === "delete") {
+      // Only idle searches: the worker owns running and already-started queued jobs.
+      if (!(
+        ["finished", "blocked"].includes(job.state) ||
+        (job.state === "queued" && job.started === false)
+      ))
+        return Response.json({ error: "BUSY" }, { status: 409, headers });
+      clearSearches(job.runGuid);
+      await removeJob(job.runGuid);
+      return Response.json({ deleted: true }, { headers });
     }
     if (job.state === "finished") {
       // Search again: ask FullSD to reopen the finished run, then queue it locally.

@@ -101,6 +101,10 @@ export async function updateJob(job: LocalJob) {
   });
   await rename(temporary, file);
 }
+export const removeJob = (guid: string) =>
+  unlink(jobPath(guid)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
 export async function addLog(
   job: LocalJob,
   message: string,
