@@ -99,7 +99,10 @@ export default function LocalSearchForm({
           >
             Caută
           </button>
-          <AgentToggle checked={useAiAgent} available={agentReady} busy={busy} onChange={setUseAiAgent} />
+          <AgentToggle checked={useAiAgent} available={agentReady} busy={busy} onChange={(enabled) => {
+            setUseAiAgent(enabled);
+            if (!enabled) setSelected((current) => current.filter((id) => !sites.find((site) => site.id === id)?.aiOnly));
+          }} />
         </div>
         <div className="site-list" role="group" aria-label="Furnizori">
           {sites.map((site) => (

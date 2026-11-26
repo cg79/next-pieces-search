@@ -344,69 +344,69 @@ export async function withHostedBrowser<T>(
         }
         ready = await catalogReady(page, scope.siteId, 1500, scope.supplierUrl);
         if (!ready) {
-        const deadline = Date.now() + AUTHENTICATION_TIMEOUT_MS;
-        const authController = new AbortController();
-        authenticationTimer = setTimeout(
-          () => authController.abort(),
-          AUTHENTICATION_TIMEOUT_MS,
-        );
-        const disconnected = () => authController.abort();
-        scope.browser!.once("disconnected", disconnected);
-        const authSignal = AbortSignal.any([signal, authController.signal]);
-        // Authentication can finish in another tab of this same browser context.
-        // Adopt only a verified supplier catalog, so the scraper uses that exact page.
-        const findCatalog = async () => {
-          const candidates = [...new Set([page, ...page.context().pages()])];
-          for (const candidate of candidates) {
-            if (await catalogReady(candidate, scope.siteId, 500, scope.supplierUrl)) {
-              page = candidate;
-              scope.page = candidate;
-              return true;
+          const deadline = Date.now() + AUTHENTICATION_TIMEOUT_MS;
+          const authController = new AbortController();
+          authenticationTimer = setTimeout(
+            () => authController.abort(),
+            AUTHENTICATION_TIMEOUT_MS,
+          );
+          const disconnected = () => authController.abort();
+          scope.browser!.once("disconnected", disconnected);
+          const authSignal = AbortSignal.any([signal, authController.signal]);
+          // Authentication can finish in another tab of this same browser context.
+          // Adopt only a verified supplier catalog, so the scraper uses that exact page.
+          const findCatalog = async () => {
+            const candidates = [...new Set([page, ...page.context().pages()])];
+            for (const candidate of candidates) {
+              if (await catalogReady(candidate, scope.siteId, 500, scope.supplierUrl)) {
+                page = candidate;
+                scope.page = candidate;
+                return true;
+              }
             }
-          }
-          return false;
-        };
-        let invalid = false;
-        try {
-          while (true) {
-            if (authSignal.aborted) throw new Error("SEARCH_ABORTED");
-            await raiseWindow(page, scope.attached === true);
-            // Poll the page: once the catalogue is reachable the operator wait ends by itself.
-            const detected = new AbortController();
-            let checking = false;
-            const poll = setInterval(() => {
-              if (checking) return;
-              checking = true;
-              void findCatalog()
-                .then((ok) => ok && detected.abort())
-                .catch(() => undefined)
-                .finally(() => (checking = false));
-            }, 2000);
-            try {
-              await options.onAuthentication(
-                deadline,
-                AbortSignal.any([authSignal, detected.signal]),
-                invalid,
-              );
-            } catch (error) {
-              if (!detected.signal.aborted || authSignal.aborted) throw error;
-              await options.onNotice?.("autentificare detectată automat.");
-            } finally {
-              clearInterval(poll);
+            return false;
+          };
+          let invalid = false;
+          try {
+            while (true) {
+              if (authSignal.aborted) throw new Error("SEARCH_ABORTED");
+              await raiseWindow(page, scope.attached === true);
+              // Poll the page: once the catalogue is reachable the operator wait ends by itself.
+              const detected = new AbortController();
+              let checking = false;
+              const poll = setInterval(() => {
+                if (checking) return;
+                checking = true;
+                void findCatalog()
+                  .then((ok) => ok && detected.abort())
+                  .catch(() => undefined)
+                  .finally(() => (checking = false));
+              }, 2000);
+              try {
+                await options.onAuthentication(
+                  deadline,
+                  AbortSignal.any([authSignal, detected.signal]),
+                  invalid,
+                );
+              } catch (error) {
+                if (!detected.signal.aborted || authSignal.aborted) throw error;
+                await options.onNotice?.("autentificare detectată automat.");
+              } finally {
+                clearInterval(poll);
+              }
+              if (await findCatalog()) break;
+              invalid = true;
             }
-            if (await findCatalog()) break;
-            invalid = true;
+          } catch (error) {
+            if (signal.aborted) throw new Error("SEARCH_ABORTED");
+            if (Date.now() >= deadline) throw new Error("AUTH_TIMEOUT");
+            if (page.isClosed() || !scope.browser!.isConnected())
+              throw new Error("AUTH_CANCELLED");
+            throw error;
+          } finally {
+            clearTimeout(authenticationTimer);
+            scope.browser!.removeListener("disconnected", disconnected);
           }
-        } catch (error) {
-          if (signal.aborted) throw new Error("SEARCH_ABORTED");
-          if (Date.now() >= deadline) throw new Error("AUTH_TIMEOUT");
-          if (page.isClosed() || !scope.browser!.isConnected())
-            throw new Error("AUTH_CANCELLED");
-          throw error;
-        } finally {
-          clearTimeout(authenticationTimer);
-          scope.browser!.removeListener("disconnected", disconnected);
-        }
         }
       }
       if (scope.stopped || signal.aborted) throw new Error("SEARCH_ABORTED");

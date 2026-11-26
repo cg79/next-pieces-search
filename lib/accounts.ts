@@ -1,7 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import {
-  PARTS_SITES,
-} from "@/shared/service-auto/parts-search";
+import { PARTS_SITES } from "@/shared/service-auto/parts-search";
 import { normalizeSupplierUrl } from "./supplier-site";
 import { readPrivateJson, writePrivateJson } from "./store";
 export interface Account {

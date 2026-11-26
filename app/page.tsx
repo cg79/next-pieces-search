@@ -246,11 +246,7 @@ export default async function Page({
                 aiOnly: account.custom,
                 id: account.siteId,
                 name: account.name,
-                ready: Boolean(
-                  accounts.find((a) => a.siteId === account.siteId)?.configured &&
-                  accounts.find((a) => a.siteId === account.siteId)?.enabled &&
-                  !accounts.find((a) => a.siteId === account.siteId)?.authRequired,
-                ),
+                ready: account.configured && account.enabled && !account.authRequired,
               }))}
             />
           </section>
