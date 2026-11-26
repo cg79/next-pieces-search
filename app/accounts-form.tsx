@@ -1,9 +1,13 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Checkbox from "./checkbox";
+import AddSupplierButton from "./add-supplier-button";
 interface View {
   siteId: string;
   name: string;
+  url: string;
+  custom: boolean;
   username: string;
   configured: boolean;
   enabled: boolean;
@@ -32,13 +36,13 @@ function Row({ view, code }: { view: View; code: string }) {
       setMessage("Salvat.");
       router.refresh();
     } catch {
-      setMessage("Nu s-a putut salva. Completează utilizatorul și parola.");
+      setMessage(view.custom ? "Nu s-a putut salva. Încearcă din nou." : "Nu s-a putut salva. Completează utilizatorul și parola.");
     }
   }
   return (
     <li>
       <div className="row">
-        <strong>{view.name}</strong>
+        <div><strong>{view.name}</strong>{view.custom && <p className="note supplier-address">{view.url} · Agent AI</p>}</div>
         <span>
           {!view.configured
             ? "Neconfigurat"
@@ -56,7 +60,7 @@ function Row({ view, code }: { view: View; code: string }) {
           autoComplete="off"
           data-lpignore="true"
           data-1p-ignore="true"
-          placeholder="Utilizator"
+          placeholder={view.custom ? "Utilizator (opțional)" : "Utilizator"}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
@@ -76,14 +80,9 @@ function Row({ view, code }: { view: View; code: string }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />{" "}
+        <Checkbox checked={enabled} onChange={setEnabled}>
           Activ
-        </label>
+        </Checkbox>
         <div className="actions">
           <button
             type="button"
@@ -116,6 +115,8 @@ export default function AccountsForm({
   code: string;
 }) {
   return (
+    <>
+    <AddSupplierButton code={code} />
     <ul>
       {views.map((view) => (
         <Row
@@ -125,5 +126,6 @@ export default function AccountsForm({
         />
       ))}
     </ul>
+    </>
   );
 }

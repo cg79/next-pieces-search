@@ -9,10 +9,9 @@ import type { IPartSearchResult } from "../src/server/parts-scraper/facade";
 import { isAllowedSupplierUrl } from "../src/server/parts-scraper/hosted/browser-scope";
 import {
   PARTS_SITES,
-  type PartsSiteId,
 } from "@/shared/service-auto/parts-search";
 
-// Fallback for when the deterministic scraper finds nothing or breaks. Works in the same
+// Searches directly when explicitly selected by the operator. Works in the same
 // supplier tab the scraper used. It never sees credentials, never leaves the supplier
 // domain and refuses anything that looks like ordering.
 const MAX_STEPS = 14;
@@ -36,7 +35,8 @@ interface PageElement {
 }
 export interface AgentOptions {
   page: Page;
-  siteId: PartsSiteId;
+  siteId: string;
+  supplierUrl?: string;
   terms: string[];
   model: string;
   signal: AbortSignal;
@@ -83,10 +83,10 @@ export const readPage = (limit: number) => {
   return { text: document.body.innerText.slice(0, limit), elements };
 };
 /** Browser actions the agent may use. Every action is checked against the supplier-site rules. */
-export function agentActions(page: Page, siteId: PartsSiteId) {
+export function agentActions(page: Page, siteId: string, supplierUrl?: string) {
   let elements: PageElement[] = [];
   const off = async () => {
-    if (isAllowedSupplierUrl(siteId, page.url())) return false;
+    if (isAllowedSupplierUrl(siteId, page.url(), supplierUrl)) return false;
     await page.goBack().catch(() => undefined);
     return true;
   };
@@ -101,6 +101,8 @@ export function agentActions(page: Page, siteId: PartsSiteId) {
     input: Record<string, unknown>,
   ): Promise<string> => {
     try {
+      if (!isAllowedSupplierUrl(siteId, page.url(), supplierUrl))
+        return "REFUSED: current page is outside the supplier site.";
       if (name === "read_page") {
         const snap = await snapshot(page);
         elements = snap.elements;
@@ -108,7 +110,7 @@ export function agentActions(page: Page, siteId: PartsSiteId) {
       }
       if (name === "goto") {
         const url = String(input.url ?? "");
-        if (!isAllowedSupplierUrl(siteId, url))
+        if (!isAllowedSupplierUrl(siteId, url, supplierUrl))
           return "REFUSED: URL is outside the supplier site.";
         await page.goto(url, {
           waitUntil: "domcontentloaded",
@@ -138,7 +140,7 @@ export function agentActions(page: Page, siteId: PartsSiteId) {
       if (name === "click") {
         if (BLOCKED_ACTION.test(`${element.label} ${element.href}`))
           return "REFUSED: this looks like an ordering or destructive action.";
-        if (element.href && !isAllowedSupplierUrl(siteId, element.href))
+        if (element.href && !isAllowedSupplierUrl(siteId, element.href, supplierUrl))
           return "REFUSED: link leaves the supplier site.";
         await target.click({ timeout: 5000 });
         await settle();
@@ -183,7 +185,7 @@ export async function runAgent(
   options: AgentOptions,
 ): Promise<IPartSearchResult[]> {
   const { page, siteId, signal, onStep } = options;
-  const act = agentActions(page, siteId);
+  const act = agentActions(page, siteId, options.supplierUrl);
   let results: IPartSearchResult[] | undefined;
   let step = 0;
   const run = (name: string) => async (args: Record<string, unknown>) => {
@@ -257,7 +259,7 @@ export async function runAgent(
   const { ANTHROPIC_API_KEY: _key, ...env } = process.env;
   try {
     for await (const message of query({
-      prompt: `Supplier: ${siteId}. Catalogue address: ${PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. The scraper found nothing; try the search yourself and report what the page shows.`,
+      prompt: `Supplier: ${siteId}. Catalogue address: ${options.supplierUrl ?? PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. Search the catalogue yourself by navigating the page and report what it shows.`,
       options: {
         systemPrompt: SYSTEM,
         model: options.model,

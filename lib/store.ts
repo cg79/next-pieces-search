@@ -37,6 +37,8 @@ export interface LocalJob {
   started?: boolean;
   /** Started from this app (no FullSD): tasks come from `pending`, results stay local. */
   local?: boolean;
+  /** Operator explicitly selected direct browser navigation by the AI agent. */
+  useAiAgent?: boolean;
   pending?: {
     pieceGuid: string;
     pieceName: string;

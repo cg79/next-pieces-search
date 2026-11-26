@@ -8,7 +8,7 @@ import {
 } from "../../../lib/store";
 import { clearPieceSearches, clearSearches } from "../../../lib/search-log";
 import { localTasks, localTerms } from "../../../lib/local-search";
-import { PARTS_SITES } from "@/shared/service-auto/parts-search";
+import { supplierSites } from "../../../lib/accounts";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -33,6 +33,7 @@ export async function POST(request: Request) {
       pieceName?: string;
       siteId?: string;
       sites?: unknown;
+      useAiAgent?: unknown;
     };
     const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
     if (!job)
@@ -61,13 +62,25 @@ export async function POST(request: Request) {
       await removeJob(job.runGuid);
       return Response.json({ deleted: true }, { headers });
     }
-    const known = PARTS_SITES.map((site) => site.id as string);
+    const suppliers = await supplierSites();
+    const known = suppliers.map((site) => site.id);
     if (
       !Array.isArray(body.sites) ||
       body.sites.length === 0 ||
       !body.sites.every((id) => known.includes(id))
     )
       throw new Error("INVALID_REQUEST");
+    if ((body.useAiAgent ?? job.useAiAgent) !== true && suppliers.some((site) => site.custom && (body.sites as string[]).includes(site.id)))
+      return Response.json({ error: "AI_REQUIRED" }, { status: 400, headers });
+    if (body.useAiAgent !== undefined && typeof body.useAiAgent !== "boolean")
+      throw new Error("INVALID_REQUEST");
+    // Never change the execution mode while the worker owns the job.
+    if (!["finished"].includes(job.state) && !(job.state === "queued" && job.started === false))
+      return Response.json({ error: "BUSY" }, { status: 409, headers });
+    // Set before requeueing: addLog below also saves the job atomically.
+    const useAiAgent = body.useAiAgent === undefined ? job.useAiAgent === true : body.useAiAgent;
+    job.useAiAgent = useAiAgent;
+    job.sites = body.sites as string[];
     if (job.state === "finished" && job.local) {
       // Recompute terms so a search saved before a term-order change picks up the current order.
       job.details = job.details?.map((d) => ({ ...d, terms: localTerms(d) }));

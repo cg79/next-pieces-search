@@ -75,3 +75,10 @@ test("agent actions stay in the tab, refuse ordering and off-site moves, and res
 test("the in-page snapshot has no helper that breaks inside the browser", () => {
   assert.ok(!String(readPage).includes("__name"));
 });
+
+
+test("custom supplier agents refuse to read another website", async () => {
+  const { page } = fakePage();
+  const run = agentActions(page, "custom-example", "https://shop.example/");
+  assert.match(await run("read_page", {}), /REFUSED.*outside/);
+});

@@ -370,3 +370,31 @@ test("WebCat authentication in a new catalog tab resumes automatically on that e
   assert.equal(result, "searched");
   assert.ok(notices.some((message) => message.includes("detectată automat")));
 });
+
+
+test("AI mode reuses a saved supplier session in a visible browser", async () => {
+  const fake = fixture(true);
+  await withHostedBrowser({
+    siteId: "eoriginal", username: "u", password: "p", savedSession: saved, visible: true,
+    onAuthentication: async () => assert.fail("must reuse the authenticated session"),
+    onReady: async () => undefined, onSession: async () => undefined,
+  }, new AbortController().signal, async () => {
+    assert.equal(fake.browsers[0]!.headless, false);
+    return "ok";
+  }, fake.launch);
+});
+
+
+test("a public custom catalog opens without credentials or an operator login prompt", async () => {
+  const fake = fixture(true);
+  await withHostedBrowser({
+    siteId: "custom-example", supplierUrl: "https://shop.example/", username: "", password: "", visible: true,
+    onAuthentication: async () => assert.fail("public catalogs must not require a login confirmation"),
+    onReady: async () => undefined,
+    onSession: async () => undefined,
+  }, new AbortController().signal, async () => {
+    const page = await hostedPage("custom-example", async () => undefined);
+    assert.equal(page.url(), "https://shop.example/");
+    assert.equal(fake.browsers[0]!.headless, false);
+  }, fake.launch);
+});

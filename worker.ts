@@ -17,13 +17,13 @@ const { waitForOperator, commandFile } = await import("./lib/authentication");
 const { removePrivateFile, addLog } = await import("./lib/store");
 const { recordSearch } = await import("./lib/search-log");
 const { runAgent } = await import("./lib/agent");
+const { searchTask } = await import("./lib/search-task");
 const { localCall } = await import("./lib/local-search");
 const { claudeLoggedIn } = await import("./lib/claude-login");
 const { getAccount, markAuthRequired } = await import("./lib/accounts");
 import type { LocalJob } from "./lib/store";
 import type {
   PartsSearchCandidate,
-  PartsSiteId,
 } from "@/shared/service-auto/parts-search";
 interface Assignment {
   stopped?: boolean;
@@ -33,7 +33,7 @@ interface Assignment {
   task?: {
     pieceGuid: string;
     pieceName?: string;
-    siteId: PartsSiteId;
+    siteId: string;
     terms: string[];
     serviceGuid: string;
     connectionRevision: string;
@@ -139,7 +139,9 @@ async function tick(job: LocalJob) {
   }
   if (!assignment.task || assignment.leaseToken === undefined) return;
   const task = assignment.task;
-  if (!Object.hasOwn(adaptersById, task.siteId) || !Array.isArray(task.terms))
+  const account = await getAccount(task.siteId);
+  const customSite = account?.site;
+  if ((!Object.hasOwn(adaptersById, task.siteId) && !(job.local && job.useAiAgent && task.siteId.startsWith("custom-") && customSite)) || !Array.isArray(task.terms))
     throw new Error("INVALID_ASSIGNMENT");
   if (
     typeof task.serviceGuid !== "string" ||
@@ -149,7 +151,6 @@ async function tick(job: LocalJob) {
   )
     throw new Error("INVALID_ASSIGNMENT");
   // Supplier accounts live on this computer only.
-  const account = await getAccount(task.siteId);
   const sessionScope = {
     // Local jobs have no FullSD origin; the session id needs a valid URL.
     appOrigin: job.local ? "http://localhost:3050" : job.appOrigin,
@@ -218,6 +219,8 @@ async function tick(job: LocalJob) {
       candidates = await withHostedBrowser(
         {
           siteId: task.siteId,
+          supplierUrl: customSite?.url,
+          visible: job.useAiAgent === true,
           username: account.username,
           password: account.password,
           savedSession: await loadSession(sessionScope),
@@ -246,122 +249,32 @@ async function tick(job: LocalJob) {
         },
         controller.signal,
         async () => {
-          // Fallback agent: only with an API key, and never for auth errors or aborts.
-          const useAgent = await claudeLoggedIn();
-          let scraperFailure: unknown;
-          for (const term of task.terms) {
-            if (controller.signal.aborted) throw new Error("SEARCH_ABORTED");
-            queriedTerms.push(term);
-            const started = Date.now();
-            const found = await adaptersById[task.siteId]!.search(term).catch(
-              async (failure: unknown) => {
-                const reason =
-                  failure instanceof Error
-                    ? failure.message
-                    : "eroare necunoscută";
-                recordSearch({
-                  runGuid: job.runGuid,
-                  pieceGuid: task.pieceGuid,
-                  pieceName: task.pieceName,
-                  siteId: task.siteId,
-                  term,
-                  startedAt: started,
-                  durationMs: Date.now() - started,
-                  results: [],
-                  error: reason,
-                });
-                await addLog(
-                  job,
-                  `${label}: termenul „${term}” a eșuat după ${Date.now() - started} ms: ${reason}.`,
-                  "error",
-                );
-                // A failed term (e.g. timeout) does not stop the search: the next term is tried.
-                if (
-                  controller.signal.aborted ||
-                  classifySearchError(failure) === "AUTH_REQUIRED"
-                )
-                  throw failure;
-                scraperFailure = failure;
-                return null;
-              },
-            );
-            if (found === null) continue;
-            recordSearch({
-              runGuid: job.runGuid,
-              pieceGuid: task.pieceGuid,
-              pieceName: task.pieceName,
-              siteId: task.siteId,
-              term,
-              startedAt: started,
-              durationMs: Date.now() - started,
-              results: found,
-            });
-            await addLog(
-              job,
-              `${label}: termenul „${term}” → ${found.length} rezultate în ${Date.now() - started} ms${found.length ? `; păstrez primele ${Math.min(found.length, 10)}` : "; încerc următorul termen"}.`,
-            );
-            if (found.length)
-              return found
-                .slice(0, 10)
-                .map((value) => safeCandidate(value, task.siteId));
-          }
-          if (controller.signal.aborted) return [];
-          if (!useAgent) {
-            if (scraperFailure !== undefined) throw scraperFailure;
-            return [];
-          }
-          await addLog(
-            job,
-            `${label}: scraperul nu a găsit rezultate; pornesc agentul.`,
-          );
-          const startedAgent = Date.now();
-          const agentTerm = `agent: ${task.terms[0] ?? ""}`;
-          try {
-            const found = await runAgent({
+          const found = await searchTask({
+            useAiAgent: job.useAiAgent === true,
+            terms: task.terms,
+            signal: controller.signal,
+            queriedTerms,
+            scrape: (term) => adaptersById[task.siteId]!.search(term),
+            agentReady: claudeLoggedIn,
+            agent: async () => runAgent({
               page: await hostedPage(task.siteId, async () => undefined),
               siteId: task.siteId,
+              supplierUrl: customSite?.url,
               terms: task.terms,
               model: process.env.PARTS_AGENT_MODEL || "claude-sonnet-5-5",
               signal: controller.signal,
               onStep: (message) => addLog(job, `${label}: ${message}`),
-            });
-            recordSearch({
+            }),
+            record: (outcome) => recordSearch({
+              ...outcome,
               runGuid: job.runGuid,
               pieceGuid: task.pieceGuid,
               pieceName: task.pieceName,
               siteId: task.siteId,
-              term: agentTerm,
-              startedAt: startedAgent,
-              durationMs: Date.now() - startedAgent,
-              results: found,
-            });
-            await addLog(
-              job,
-              `${label}: agentul a găsit ${found.length} rezultate în ${Date.now() - startedAgent} ms.`,
-            );
-            return found
-              .slice(0, 10)
-              .map((value) => safeCandidate(value, task.siteId));
-          } catch (failure) {
-            const reason =
-              failure instanceof Error ? failure.message : "eroare necunoscută";
-            recordSearch({
-              runGuid: job.runGuid,
-              pieceGuid: task.pieceGuid,
-              pieceName: task.pieceName,
-              siteId: task.siteId,
-              term: agentTerm,
-              startedAt: startedAgent,
-              durationMs: Date.now() - startedAgent,
-              results: [],
-              error: reason,
-            });
-            await addLog(job, `${label}: agentul a eșuat: ${reason}.`, "error");
-            if (controller.signal.aborted) throw failure;
-            // Keep the scraper's own failure classification when it failed first.
-            if (scraperFailure !== undefined) throw scraperFailure;
-            return [];
-          }
+            }),
+            log: (message, level) => addLog(job, `${label}: ${message}`, level),
+          });
+          return found.slice(0, 10).map((value) => safeCandidate(value, task.siteId, customSite?.url));
         },
       );
     } catch (failure) {

@@ -69,3 +69,17 @@ Este necesară actualizarea API-ului FullSD: taskurile autorizate trebuie să in
 Aceasta este etapa cu operator uman și sesiune reutilizabilă. Agentul Codex automat și integrarea unui API AI nu sunt implementate. Nu se deschid automat site-uri reale în teste și nu se rezolvă CAPTCHA în locul utilizatorului.
 
 Verificări: 25 teste locale, TypeScript și build de producție trecute; integrarea FullSD are 29 teste trecute. Loginul real la eOriginal/Materom/WebCat și compatibilitatea selectorilor trebuie confirmate cu conturi autorizate înaintea utilizării în producție.
+
+
+## Căutare cu agent AI
+
+Sub butonul **Caută** și la **Caută din nou**, opțiunea **Folosește AI agent** pornește direct agentul Claude Code după autentificarea la furnizor. Agentul citește pagina, completează termenii și navighează în catalog pentru a prelua ofertele. Browserul rămâne vizibil, inclusiv la reutilizarea unei sesiuni salvate. Opțiunea este salvată pentru fiecare căutare și poate fi schimbată la repornire.
+
+Este necesar `claude auth login` cu un cont Claude activ; opțiunea consumă din abonamentul acestuia. Dacă nu este autentificat, interfața indică acest lucru. Dacă sesiunea Claude expiră între timp, căutarea înregistrează eroarea în jurnal. Când opțiunea este debifată, rulează numai scraperul existent, fără fallback automat la AI. Loginul furnizorului și CAPTCHA/2FA rămân în sarcina operatorului. Agentul folosește numai instrumentele de citire și navigare existente, limitate la furnizor; comenzile și plățile nu fac parte din acest flux.
+
+
+## Furnizori adăugați local
+
+În **Conturi furnizori → Adaugă furnizor**, completează site-ul (obligatoriu) și, dacă este nevoie, utilizatorul și parola (opționale). O adresă fără protocol este completată cu HTTPS. Se salvează adresa publică a catalogului, fără tokenuri sau parametri de sesiune; un site deja existent nu este duplicat. Numele furnizorului este preluat din domeniu. Datele sunt păstrate criptat în fișierul local `accounts`; parola nu este trimisă înapoi interfeței.
+
+Furnizorii personalizați apar în căutările locale și devin selectabili cu **Folosește AI agent** activat. Nu au scraper dedicat și nu sunt adăugați automat în FullSD. Un catalog public poate fi folosit fără cont. Dacă este vizibil un formular de autentificare, operatorul finalizează loginul în browser; credențialele salvate nu sunt trimise modelului AI. Agentul rămâne pe domeniul salvat și varianta cu/fără `www`; autentificarea pe un alt domeniu necesită integrare explicită. Compatibilitatea fiecărui catalog, CAPTCHA și paginile dinamice se verifică la utilizare. Dezactivarea oprește folosirea furnizorului; ștergerea unui furnizor personalizat îl elimină din listă.

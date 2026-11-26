@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { deleteAccount, saveAccount } from "../../../lib/accounts";
+import { addSupplier, deleteAccount, saveAccount } from "../../../lib/accounts";
 import { pairingCode } from "../../../lib/store";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
@@ -23,13 +23,15 @@ export async function POST(request: Request) {
       string,
       unknown
     >;
-    if (body.action === "delete") await deleteAccount(body.siteId);
+    if (body.action === "add") await addSupplier(body);
+    else if (body.action === "delete") await deleteAccount(body.siteId);
     else if (body.action === "save") await saveAccount(body);
     else throw new Error("INVALID_REQUEST");
     return Response.json({ saved: true }, { headers });
-  } catch {
+  } catch (failure) {
+    const reason = failure instanceof Error ? failure.message : "";
     return Response.json(
-      { error: "INVALID_REQUEST" },
+      { error: ["INVALID_SITE", "SUPPLIER_EXISTS"].includes(reason) ? reason : "INVALID_REQUEST" },
       { status: 400, headers },
     );
   }

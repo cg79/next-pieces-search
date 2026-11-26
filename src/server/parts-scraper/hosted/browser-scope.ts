@@ -6,11 +6,12 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import type { PartsSiteId } from "@/shared/service-auto/parts-search";
+import { isCustomSupplierUrl } from "../../../../lib/supplier-site";
 import type { SavedSession } from "../../../../lib/session-store";
 export type BrowserState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 interface BrowserScope {
-  siteId: PartsSiteId;
+  siteId: string;
+  supplierUrl?: string;
   username: string;
   password: string;
   browser?: Browser;
@@ -20,10 +21,13 @@ interface BrowserScope {
   attached?: boolean;
 }
 interface BrowserOptions {
-  siteId: PartsSiteId;
+  siteId: string;
+  supplierUrl?: string;
   username: string;
   password: string;
   savedSession?: SavedSession;
+  /** Show browser navigation when the operator requested the AI agent. */
+  visible?: boolean;
   onAuthentication: (
     deadline: number,
     signal: AbortSignal,
@@ -36,7 +40,7 @@ interface BrowserOptions {
   onNotice?: (message: string) => Promise<void>;
 }
 export const AUTHENTICATION_TIMEOUT_MS = 5 * 60_000;
-const providers = {
+const providers: Record<string, { entry: string; catalog: string }> = {
   eoriginal: {
     entry: "https://www3.eoriginal.ro/#/",
     catalog: 'input[placeholder*="Cauta"]',
@@ -51,8 +55,9 @@ const providers = {
   },
 };
 export function isAllowedSupplierUrl(
-  siteId: PartsSiteId,
+  siteId: string,
   value: string,
+  supplierUrl?: string,
 ): boolean {
   try {
     const url = new URL(value);
@@ -65,6 +70,8 @@ export function isAllowedSupplierUrl(
       return false;
     if (siteId === "eoriginal") return url.hostname === "www3.eoriginal.ro";
     if (siteId === "materom") return url.hostname === "shop.materom.ro";
+    if (siteId !== "webcat")
+      return siteId.startsWith("custom-") && !!supplierUrl && isCustomSupplierUrl(value, supplierUrl);
     return (
       url.hostname === "www.webcat-solutions.com" ||
       url.hostname === "carparts-cat.com" ||
@@ -76,18 +83,19 @@ export function isAllowedSupplierUrl(
 }
 export async function catalogReady(
   page: Page,
-  siteId: PartsSiteId,
+  siteId: string,
   timeout = 1500,
+  supplierUrl?: string,
 ): Promise<boolean> {
   if (
     page.isClosed() ||
-    !isAllowedSupplierUrl(siteId, page.url()) ||
-    /\/(login|check-device)(?:[/?#]|$)/i.test(new URL(page.url()).pathname)
+    !isAllowedSupplierUrl(siteId, page.url(), supplierUrl) ||
+    /\/(login|signin|sign-in|check-device)(?:[/.?#]|$)/i.test(new URL(page.url()).pathname)
   )
     return false;
   try {
     await page
-      .locator(providers[siteId].catalog)
+      .locator(providers[siteId]?.catalog ?? "body")
       .first()
       .waitFor({ state: "visible", timeout });
     return !(await page.locator('input[type="password"]').first().isVisible());
@@ -143,7 +151,7 @@ async function createPage(
     ...(saved ? { storageState: saved.storageState } : {}),
   });
   context.setDefaultTimeout(15_000);
-  if (saved && isAllowedSupplierUrl(scope.siteId, saved.entryUrl)) {
+  if (saved && isAllowedSupplierUrl(scope.siteId, saved.entryUrl, scope.supplierUrl)) {
     await context.addInitScript(
       ({ origin, values }) => {
         if (location.origin === origin)
@@ -158,7 +166,7 @@ async function createPage(
     const request = route.request();
     if (
       request.isNavigationRequest() &&
-      !isAllowedSupplierUrl(scope.siteId, request.url())
+      !isAllowedSupplierUrl(scope.siteId, request.url(), scope.supplierUrl)
     )
       await route.abort();
     else await route.continue();
@@ -168,7 +176,7 @@ async function createPage(
   page.on("popup", (popup) => {
     // Supplier login may open the catalog in a new tab. Navigation policy above
     // still prevents leaving the supplier domains.
-    if (!isAllowedSupplierUrl(scope.siteId, popup.url()) && popup.url() !== "about:blank")
+    if (!isAllowedSupplierUrl(scope.siteId, popup.url(), scope.supplierUrl) && popup.url() !== "about:blank")
       void popup.close().catch(() => undefined);
   });
   return page;
@@ -217,12 +225,12 @@ async function attachToOperatorChrome(
   scope.browser = browser;
   scope.attached = true;
   const candidates = context.pages().filter(
-    (page) => isAllowedSupplierUrl(scope.siteId, page.url()),
+    (page) => isAllowedSupplierUrl(scope.siteId, page.url(), scope.supplierUrl),
   );
   // Prefer the actual catalog over an older login/portal tab.
   let existing: Page | undefined;
   for (const page of candidates) {
-    if (await catalogReady(page, scope.siteId, 500)) {
+    if (await catalogReady(page, scope.siteId, 500, scope.supplierUrl)) {
       existing = page;
       break;
     }
@@ -259,6 +267,7 @@ export async function withHostedBrowser<T>(
 ): Promise<T> {
   const scope: BrowserScope = {
     siteId: options.siteId,
+    supplierUrl: options.supplierUrl,
     username: options.username,
     password: options.password,
     stopped: false,
@@ -281,7 +290,7 @@ export async function withHostedBrowser<T>(
       const saved =
         options.savedSession &&
         options.savedSession.expiresAt > Date.now() &&
-        isAllowedSupplierUrl(scope.siteId, options.savedSession.entryUrl)
+        isAllowedSupplierUrl(scope.siteId, options.savedSession.entryUrl, scope.supplierUrl)
           ? options.savedSession
           : undefined;
       let ready = false;
@@ -296,25 +305,25 @@ export async function withHostedBrowser<T>(
       ) {
         const page = scope.page!;
         try {
-          ready = await catalogReady(page, scope.siteId, 500);
+          ready = await catalogReady(page, scope.siteId, 500, scope.supplierUrl);
           if (!ready) {
-            await page.goto(providers[scope.siteId].entry, {
+            await page.goto(providers[scope.siteId]?.entry ?? scope.supplierUrl!, {
               waitUntil: "domcontentloaded",
               timeout: 30_000,
             });
-            ready = await catalogReady(page, scope.siteId, 15_000);
+            ready = await catalogReady(page, scope.siteId, 15_000, scope.supplierUrl);
           }
         } catch {
           if (scope.stopped) throw new Error("SEARCH_ABORTED");
         }
       } else if (saved) {
-        const page = await createPage(scope, true, saved, launch);
+        const page = await createPage(scope, options.visible !== true, saved, launch);
         try {
           await page.goto(saved.entryUrl, {
             waitUntil: "domcontentloaded",
             timeout: 30_000,
           });
-          ready = await catalogReady(page, scope.siteId, 15_000);
+          ready = await catalogReady(page, scope.siteId, 15_000, scope.supplierUrl);
         } catch {
           if (scope.stopped) throw new Error("SEARCH_ABORTED");
         }
@@ -328,11 +337,13 @@ export async function withHostedBrowser<T>(
           await scope.browser?.close();
           if (scope.stopped) throw new Error("SEARCH_ABORTED");
           page = await createPage(scope, false, undefined, launch);
-          await page.goto(providers[scope.siteId].entry, {
+          await page.goto(providers[scope.siteId]?.entry ?? scope.supplierUrl!, {
             waitUntil: "domcontentloaded",
             timeout: 30_000,
           });
         }
+        ready = await catalogReady(page, scope.siteId, 1500, scope.supplierUrl);
+        if (!ready) {
         const deadline = Date.now() + AUTHENTICATION_TIMEOUT_MS;
         const authController = new AbortController();
         authenticationTimer = setTimeout(
@@ -347,7 +358,7 @@ export async function withHostedBrowser<T>(
         const findCatalog = async () => {
           const candidates = [...new Set([page, ...page.context().pages()])];
           for (const candidate of candidates) {
-            if (await catalogReady(candidate, scope.siteId, 500)) {
+            if (await catalogReady(candidate, scope.siteId, 500, scope.supplierUrl)) {
               page = candidate;
               scope.page = candidate;
               return true;
@@ -396,6 +407,7 @@ export async function withHostedBrowser<T>(
           clearTimeout(authenticationTimer);
           scope.browser!.removeListener("disconnected", disconnected);
         }
+        }
       }
       if (scope.stopped || signal.aborted) throw new Error("SEARCH_ABORTED");
       // Never snapshot an attached Chrome: its context holds the operator's other cookies.
@@ -403,7 +415,7 @@ export async function withHostedBrowser<T>(
       await options.onReady(); // The 150-second search timeout starts after sign-in.
       const result = await operation();
       if (scope.stopped || signal.aborted) throw new Error("SEARCH_ABORTED");
-      if (!scope.attached && (await catalogReady(scope.page!, scope.siteId)))
+      if (!scope.attached && (await catalogReady(scope.page!, scope.siteId, 1500, scope.supplierUrl)))
         await options.onSession(await snapshot(scope));
       return result;
     });

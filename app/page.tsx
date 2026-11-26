@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { PARTS_SITES } from "@/shared/service-auto/parts-search";
 import { jobs, pairingCode, workerAlive, allowedOrigins } from "../lib/store";
 import type { LocalJob } from "../lib/store";
 import AuthenticationActions from "./authentication-actions";
@@ -7,6 +6,7 @@ import AccountsForm from "./accounts-form";
 import { claudeLoggedIn } from "../lib/claude-login";
 import { searchesFor, type LoggedSearch } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
+import ClaudeInstructions from "./claude-instructions";
 import PieceCard from "./piece-card";
 import DeleteSearchButton from "./delete-search-button";
 import LocalSearchForm from "./local-search-form";
@@ -126,13 +126,15 @@ export default async function Page({
   ]);
   // Suppliers FullSD did not plan for this run are shown disabled: ticking them would search nothing.
   const siteOptions = (job: LocalJob) =>
-    PARTS_SITES.map((site) => {
+    accounts.map((account) => {
+      const site = { id: account.siteId, name: account.name };
       const view = accounts.find((a) => a.siteId === site.id);
       const inRun =
         !job.details?.length || job.details.some((d) => d.siteId === site.id);
       return {
         id: site.id,
         name: site.name,
+        aiOnly: account.custom,
         inRun,
         ready:
           inRun &&
@@ -189,7 +191,7 @@ export default async function Page({
           <h2>Asociază acest calculator</h2>
           <p>
             Copiază codul de mai jos în câmpul „Cod de asociere locală” din
-            tabul „Caută la furnizori” al aplicației principale.
+            tabul „Caută la furnizori” al aplicației www.fullsd.com.
           </p>
           <input aria-label="Cod de asociere" readOnly value={code} />
           <p className="note">
@@ -202,7 +204,7 @@ export default async function Page({
         <section className="card">
           <h2>Agent Claude</h2>
           <p>
-            Dacă scraperul nu găsește nimic, un agent Claude Code caută piesa pe
+            Bifează „Folosește AI agent” sub butonul de căutare pentru ca agentul Claude Code să caute piesa pe
             site-ul furnizorului, folosind abonamentul tău Claude (fără cheie
             API).{" "}
             <strong>
@@ -210,21 +212,7 @@ export default async function Page({
             </strong>
           </p>
           <h3>Cum te autentifici</h3>
-          <ol>
-            <li>
-              Instalează Claude Code:{" "}
-              <code>curl -fsSL https://claude.ai/install.sh | bash</code>
-            </li>
-            <li>
-              În terminal rulează <code>claude auth login</code> și alege
-              „Claude account”.
-            </li>
-            <li>Autentifică-te în browser cu contul Claude (Pro sau Max).</li>
-            <li>
-              Verifică cu <code>claude auth status</code>, apoi reîncarcă
-              pagina.
-            </li>
-          </ol>
+          <ClaudeInstructions />
           <p className="note">
             Agentul are doar uneltele de browser ale acestei aplicații: nu poate
             rula comenzi și nu citește fișiere. Consumă din limita
@@ -253,13 +241,15 @@ export default async function Page({
             <LocalSearchForm
               code={code}
               ready={ready}
-              sites={PARTS_SITES.map((site) => ({
-                id: site.id,
-                name: site.name,
+              agentReady={loggedIn}
+              sites={accounts.map((account) => ({
+                aiOnly: account.custom,
+                id: account.siteId,
+                name: account.name,
                 ready: Boolean(
-                  accounts.find((a) => a.siteId === site.id)?.configured &&
-                  accounts.find((a) => a.siteId === site.id)?.enabled &&
-                  !accounts.find((a) => a.siteId === site.id)?.authRequired,
+                  accounts.find((a) => a.siteId === account.siteId)?.configured &&
+                  accounts.find((a) => a.siteId === account.siteId)?.enabled &&
+                  !accounts.find((a) => a.siteId === account.siteId)?.authRequired,
                 ),
               }))}
             />
@@ -310,7 +300,7 @@ export default async function Page({
                                 return {
                                   siteId: d.siteId,
                                   name:
-                                    PARTS_SITES.find((s) => s.id === d.siteId)
+                                    accounts.find((s) => s.siteId === d.siteId)
                                       ?.name ?? d.siteId,
                                   terms: d.terms,
                                   resultCount: searches.reduce(
@@ -344,6 +334,8 @@ export default async function Page({
                           runGuid={job.runGuid}
                           code={code}
                           ready={ready}
+                          agentReady={loggedIn}
+                          initialUseAiAgent={job.useAiAgent === true}
                           sites={siteOptions(job)}
                         />
                       )}
@@ -352,6 +344,8 @@ export default async function Page({
                           runGuid={job.runGuid}
                           code={code}
                           ready={ready}
+                          agentReady={loggedIn}
+                          initialUseAiAgent={job.useAiAgent === true}
                           sites={siteOptions(job)}
                           label="Caută din nou"
                         />

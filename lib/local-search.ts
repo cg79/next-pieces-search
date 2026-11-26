@@ -24,7 +24,7 @@ export interface LocalPiece {
 export const localTerms = (p: LocalPiece) => [
   ...new Set([p.pieceName, p.code].filter(Boolean)),
 ];
-export function newLocalJob(piece: LocalPiece, sites: string[]): LocalJob {
+export function newLocalJob(piece: LocalPiece, sites: string[], useAiAgent = false): LocalJob {
   const details = sites.map((siteId) => ({
     ...piece,
     siteId,
@@ -36,6 +36,7 @@ export function newLocalJob(piece: LocalPiece, sites: string[]): LocalJob {
     appOrigin: "local",
     state: "queued",
     local: true,
+    useAiAgent,
     started: true,
     sites,
     details,

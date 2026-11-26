@@ -1,26 +1,27 @@
+import { isCustomSupplierUrl } from "../../../lib/supplier-site";
 import type { IPartSearchResult } from "./facade";
 import type {
   PartsSearchCandidate,
-  PartsSiteId,
 } from "@/shared/service-auto/parts-search";
 
 const trim = (value: string | null | undefined, max = 500): string =>
   (value ?? "").slice(0, max);
 export function safeCandidate(
   result: IPartSearchResult,
-  siteId: PartsSiteId,
+  siteId: string,
+  supplierUrl?: string,
 ): PartsSearchCandidate {
   let sourceUrl: string | null = null;
   try {
     const url = new URL(result.sourceUrl ?? "");
-    const hosts = {
+    const hosts: Record<string, string> = {
       eoriginal: "www3.eoriginal.ro",
       materom: "shop.materom.ro",
       webcat: "www.webcat-solutions.com",
     };
     if (
       url.protocol === "https:" &&
-      url.hostname === hosts[siteId] &&
+      (url.hostname === hosts[siteId] || (siteId.startsWith("custom-") && !!supplierUrl && isCustomSupplierUrl(url.href, supplierUrl))) &&
       !url.username &&
       !url.password
     )

@@ -1,19 +1,24 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import AgentToggle from "./agent-toggle";
+import Checkbox from "./checkbox";
 interface Site {
   id: string;
   name: string;
   ready: boolean;
+  aiOnly?: boolean;
 }
 export default function LocalSearchForm({
   code,
   sites,
   ready,
+  agentReady,
 }: {
   code: string;
   sites: Site[];
   ready: boolean;
+  agentReady: boolean;
 }) {
   const router = useRouter();
   const [piece, setPiece] = useState({
@@ -23,8 +28,9 @@ export default function LocalSearchForm({
     vin: "",
   });
   const [selected, setSelected] = useState(
-    sites.filter((site) => site.ready).map((site) => site.id),
+    sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
   );
+  const [useAiAgent, setUseAiAgent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: React.FormEvent) {
@@ -39,9 +45,16 @@ export default function LocalSearchForm({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ ...piece, sites: selected }),
+        body: JSON.stringify({ ...piece, sites: selected, useAiAgent }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        if (body.error === "AI_REQUIRED") {
+          setError("Bifează „Folosește AI agent” pentru furnizorii adăugați.");
+          return;
+        }
+        throw new Error();
+      }
       setPiece({ pieceName: "", code: "", brand: "", vin: "" });
       router.refresh();
     } catch {
@@ -72,35 +85,39 @@ export default function LocalSearchForm({
         ))}
       </div>
       <div className="start-row">
-        <button
-          type="submit"
-          disabled={
-            busy ||
-            !ready ||
-            !(piece.pieceName.trim() || piece.code.trim()) ||
-            selected.length === 0
-          }
-          title={ready ? undefined : "Worker-ul local este oprit"}
-        >
-          Caută
-        </button>
+        <div className="search-controls">
+          <button
+            type="submit"
+            disabled={
+              busy ||
+              !ready ||
+              (useAiAgent && !agentReady) ||
+              !(piece.pieceName.trim() || piece.code.trim()) ||
+              selected.length === 0 || sites.some((site) => site.aiOnly && selected.includes(site.id) && !useAiAgent)
+            }
+            title={ready ? undefined : "Worker-ul local este oprit"}
+          >
+            Caută
+          </button>
+          <AgentToggle checked={useAiAgent} available={agentReady} busy={busy} onChange={setUseAiAgent} />
+        </div>
         <div className="site-list" role="group" aria-label="Furnizori">
           {sites.map((site) => (
-            <label key={site.id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(site.id)}
-                onChange={(e) =>
-                  setSelected(
-                    e.target.checked
-                      ? [...selected, site.id]
-                      : selected.filter((id) => id !== site.id),
-                  )
-                }
-              />{" "}
-              {site.name}
+            <Checkbox
+              key={site.id}
+              disabled={site.aiOnly && !useAiAgent}
+              checked={selected.includes(site.id)}
+              onChange={(on) =>
+                setSelected(
+                  on
+                    ? [...selected, site.id]
+                    : selected.filter((id) => id !== site.id),
+                )
+              }
+            >
+              {site.name}{site.aiOnly && <small> (AI)</small>}
               {!site.ready && <small> (fără cont)</small>}
-            </label>
+            </Checkbox>
           ))}
         </div>
       </div>
