@@ -7,10 +7,18 @@ const { dataDir, jobs, updateJob, pairingCode, allowedOrigins } =
   await import("./lib/store");
 const { adaptersById } =
   await import("@/server/parts-scraper/adapters/registry");
-const { withHostedBrowser } =
+const { withHostedBrowser, hostedPage } =
   await import("@/server/parts-scraper/hosted/browser-scope");
 const { safeCandidate, classifySearchError } =
   await import("@/server/parts-scraper/search-result");
+const { loadSession, saveSession, forgetSession } =
+  await import("./lib/session-store");
+const { waitForOperator, commandFile } = await import("./lib/authentication");
+const { removePrivateFile, addLog } = await import("./lib/store");
+const { recordSearch } = await import("./lib/search-log");
+const { runAgent } = await import("./lib/agent");
+const { claudeLoggedIn } = await import("./lib/claude-login");
+const { getAccount, markAuthRequired } = await import("./lib/accounts");
 import type { LocalJob } from "./lib/store";
 import type {
   PartsSearchCandidate,
@@ -18,10 +26,18 @@ import type {
 } from "@/shared/service-auto/parts-search";
 interface Assignment {
   stopped?: boolean;
+  reason?: string;
+  taskErrors?: string[];
   waiting?: boolean;
-  task?: { pieceGuid: string; siteId: PartsSiteId; terms: string[] };
+  task?: {
+    pieceGuid: string;
+    pieceName?: string;
+    siteId: PartsSiteId;
+    terms: string[];
+    serviceGuid: string;
+    connectionRevision: string;
+  };
   leaseToken?: string;
-  credentials?: { username: string; password: string };
 }
 let stopping = false;
 let active: AbortController | undefined;
@@ -78,6 +94,15 @@ async function call<T>(
   return result.data;
 }
 async function tick(job: LocalJob) {
+  // Only a restarted worker reaches tick with an unfinished interactive request.
+  if (job.authentication) {
+    await removePrivateFile(
+      commandFile(job.runGuid, job.authentication.requestId),
+    );
+    delete job.authentication;
+    job.state = "queued";
+    await updateJob(job);
+  }
   if (job.pendingResult) {
     try {
       await call(job, job.pendingResult);
@@ -93,26 +118,52 @@ async function tick(job: LocalJob) {
     job.state = "finished";
     job.updatedAt = Date.now();
     delete job.error;
-    await updateJob(job);
+    const why: Record<string, string> = {
+      completed:
+        "rularea este deja finalizată în FullSD (toate căutările au fost procesate)",
+      failed: "rularea a eșuat în FullSD",
+      cancelled: "rularea a fost anulată din FullSD",
+      cancelled_or_lease_lost:
+        "rularea a fost anulată sau altă instanță a preluat lucrul",
+    };
+    await addLog(
+      job,
+      `Oprit de FullSD: ${why[assignment.reason ?? ""] ?? `stare necunoscută (${assignment.reason ?? "fără motiv"})`}.${assignment.taskErrors?.length ? ` Erori: ${assignment.taskErrors.join("; ")}.` : ""}`,
+      assignment.reason === "completed" ? "info" : "error",
+    );
     return;
   }
-  if (
-    !assignment.task ||
-    !assignment.credentials ||
-    assignment.leaseToken === undefined
-  )
-    return;
+  if (!assignment.task || assignment.leaseToken === undefined) return;
   const task = assignment.task;
   if (!Object.hasOwn(adaptersById, task.siteId) || !Array.isArray(task.terms))
     throw new Error("INVALID_ASSIGNMENT");
+  if (
+    typeof task.serviceGuid !== "string" ||
+    typeof task.connectionRevision !== "string" ||
+    !task.serviceGuid ||
+    !task.connectionRevision
+  )
+    throw new Error("INVALID_ASSIGNMENT");
+  // Supplier accounts live on this computer only.
+  const account = await getAccount(task.siteId);
+  const sessionScope = {
+    appOrigin: job.appOrigin,
+    serviceGuid: task.serviceGuid,
+    siteId: task.siteId,
+    connectionRevision: account?.revision ?? "none",
+  };
   job.state = "running";
   job.updatedAt = Date.now();
   delete job.error;
-  await updateJob(job);
+  const label = `${task.pieceName || task.pieceGuid} · ${task.siteId}`;
+  await addLog(
+    job,
+    `${label}: pornesc căutarea, termeni: ${task.terms.map((t) => `„${t}”`).join(", ")}.`,
+  );
   const controller = new AbortController();
   active = controller;
   if (stopping) controller.abort();
-  const timeout = setTimeout(() => controller.abort(), 150_000);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   const identity = {
     leaseToken: assignment.leaseToken,
     pieceGuid: task.pieceGuid,
@@ -139,29 +190,173 @@ async function tick(job: LocalJob) {
     const queriedTerms: string[] = [];
     let error: string | undefined;
     try {
+      if (!account || !account.enabled || account.authRequired)
+        throw new Error("AUTH_REQUIRED");
       candidates = await withHostedBrowser(
-        { siteId: task.siteId, ...assignment.credentials },
+        {
+          siteId: task.siteId,
+          username: account.username,
+          password: account.password,
+          savedSession: await loadSession(sessionScope),
+          onSession: (session) => saveSession(sessionScope, session),
+          cdpUrl: process.env.PARTS_CDP_URL || undefined,
+          onNotice: (message) => addLog(job, `${label}: ${message}`),
+          onAuthentication: async (deadline, signal, invalid) => {
+            await addLog(
+              job,
+              `${label}: ${invalid ? "sesiunea salvată nu mai e valabilă; " : ""}e nevoie de autentificare în browser (operator).`,
+            );
+            return waitForOperator(job, task.siteId, deadline, signal, invalid);
+          },
+          onReady: async () => {
+            delete job.authentication;
+            job.state = "running";
+            job.updatedAt = Date.now();
+            await addLog(
+              job,
+              `${label}: conectat la catalog, execut căutarea.`,
+            );
+            timeout = setTimeout(() => controller.abort(), 150_000);
+          },
+        },
         controller.signal,
         async () => {
+          // Fallback agent: only with an API key, and never for auth errors or aborts.
+          const useAgent = await claudeLoggedIn();
+          let scraperFailure: unknown;
           for (const term of task.terms) {
             if (controller.signal.aborted) throw new Error("SEARCH_ABORTED");
             queriedTerms.push(term);
-            const found = await adaptersById[task.siteId]!.search(term);
+            const started = Date.now();
+            const found = await adaptersById[task.siteId]!.search(term).catch(
+              async (failure: unknown) => {
+                const reason =
+                  failure instanceof Error
+                    ? failure.message
+                    : "eroare necunoscută";
+                recordSearch({
+                  runGuid: job.runGuid,
+                  pieceGuid: task.pieceGuid,
+                  pieceName: task.pieceName,
+                  siteId: task.siteId,
+                  term,
+                  startedAt: started,
+                  durationMs: Date.now() - started,
+                  results: [],
+                  error: reason,
+                });
+                await addLog(
+                  job,
+                  `${label}: termenul „${term}” a eșuat după ${Date.now() - started} ms: ${reason}.`,
+                  "error",
+                );
+                if (
+                  !useAgent ||
+                  controller.signal.aborted ||
+                  classifySearchError(failure) === "AUTH_REQUIRED"
+                )
+                  throw failure;
+                scraperFailure = failure;
+                return null;
+              },
+            );
+            if (found === null) break;
+            recordSearch({
+              runGuid: job.runGuid,
+              pieceGuid: task.pieceGuid,
+              pieceName: task.pieceName,
+              siteId: task.siteId,
+              term,
+              startedAt: started,
+              durationMs: Date.now() - started,
+              results: found,
+            });
+            await addLog(
+              job,
+              `${label}: termenul „${term}” → ${found.length} rezultate în ${Date.now() - started} ms${found.length ? `; păstrez primele ${Math.min(found.length, 10)}` : "; încerc următorul termen"}.`,
+            );
             if (found.length)
               return found
                 .slice(0, 10)
                 .map((value) => safeCandidate(value, task.siteId));
           }
-          return [];
+          if (!useAgent || controller.signal.aborted) return [];
+          await addLog(
+            job,
+            `${label}: scraperul nu a găsit rezultate; pornesc agentul.`,
+          );
+          const startedAgent = Date.now();
+          const agentTerm = `agent: ${task.terms[0] ?? ""}`;
+          try {
+            const found = await runAgent({
+              page: await hostedPage(task.siteId, async () => undefined),
+              siteId: task.siteId,
+              terms: task.terms,
+              model: process.env.PARTS_AGENT_MODEL || "claude-sonnet-5-5",
+              signal: controller.signal,
+              onStep: (message) => addLog(job, `${label}: ${message}`),
+            });
+            recordSearch({
+              runGuid: job.runGuid,
+              pieceGuid: task.pieceGuid,
+              pieceName: task.pieceName,
+              siteId: task.siteId,
+              term: agentTerm,
+              startedAt: startedAgent,
+              durationMs: Date.now() - startedAgent,
+              results: found,
+            });
+            await addLog(
+              job,
+              `${label}: agentul a găsit ${found.length} rezultate în ${Date.now() - startedAgent} ms.`,
+            );
+            return found
+              .slice(0, 10)
+              .map((value) => safeCandidate(value, task.siteId));
+          } catch (failure) {
+            const reason =
+              failure instanceof Error ? failure.message : "eroare necunoscută";
+            recordSearch({
+              runGuid: job.runGuid,
+              pieceGuid: task.pieceGuid,
+              pieceName: task.pieceName,
+              siteId: task.siteId,
+              term: agentTerm,
+              startedAt: startedAgent,
+              durationMs: Date.now() - startedAgent,
+              results: [],
+              error: reason,
+            });
+            await addLog(job, `${label}: agentul a eșuat: ${reason}.`, "error");
+            if (controller.signal.aborted) throw failure;
+            // Keep the scraper's own failure classification when it failed first.
+            if (scraperFailure !== undefined) throw scraperFailure;
+            return [];
+          }
         },
       );
     } catch (failure) {
-      error = controller.signal.aborted
-        ? stopping
-          ? "WORKER_STOPPED"
-          : "SEARCH_TIMEOUT"
-        : classifySearchError(failure);
+      await forgetSession(sessionScope);
+      const message = failure instanceof Error ? failure.message : "";
+      error = ["AUTH_CANCELLED", "AUTH_TIMEOUT", "AUTH_REQUIRED"].includes(
+        message,
+      )
+        ? message
+        : controller.signal.aborted
+          ? stopping
+            ? "WORKER_STOPPED"
+            : "SEARCH_TIMEOUT"
+          : classifySearchError(failure);
     }
+    await addLog(
+      job,
+      error !== undefined
+        ? `${label}: căutare încheiată cu eroarea ${error}.`
+        : `${label}: ${candidates.length} oferte găsite (termeni încercați: ${queriedTerms.length}).`,
+      error !== undefined ? "error" : "info",
+    );
+    if (error === "AUTH_REQUIRED" && account)
+      await markAuthRequired(task.siteId, account.revision);
     // Keep the result durable until the server acknowledges it. Never repeat a finished
     // supplier query just because its HTTP acknowledgement was lost.
     job.pendingResult = {
@@ -172,7 +367,12 @@ async function tick(job: LocalJob) {
     await updateJob(job);
     await call(job, job.pendingResult);
     delete job.pendingResult;
-    await updateJob(job);
+    for (const c of error === undefined ? candidates : [])
+      await addLog(
+        job,
+        `${label}: ${c.code} · ${c.name} (${c.brand}) · ${c.price ? `${c.price.value} ${c.price.currency}${c.price.withVat ? " cu TVA" : " fără TVA"}` : "preț necunoscut"} · stoc: ${c.stock.status === "available" ? `disponibil${c.stock.qty ?? "" ? ` (${c.stock.qty})` : ""}` : "întreabă furnizorul"} · livrare: ${c.delivery ?? "—"} · ${c.sourceUrl ?? "fără link"}`,
+      );
+    await addLog(job, `${label}: rezultatul a fost trimis către FullSD.`);
   } finally {
     clearTimeout(timeout);
     clearInterval(leaseBeat);
@@ -187,14 +387,22 @@ try {
     for (const job of await jobs()) {
       if (stopping) break;
       if (["finished", "blocked"].includes(job.state)) continue;
+      // New jobs wait for "Caută"; jobs saved before this field existed keep running.
+      if (job.started === false) continue;
       try {
         await tick(job);
       } catch (error) {
         job.error =
-          (error as Error).message === "NOT_AUTHORIZED"
-            ? "Acces expirat sau revocat. Pornește o căutare nouă din aplicația principală."
-            : "Conexiunea cu aplicația principală este întreruptă. Se reîncearcă automat.";
-        if ((error as Error).message === "NOT_AUTHORIZED")
+          (error as Error).message === "INVALID_ASSIGNMENT"
+            ? "API-ul FullSD trebuie actualizat pentru autentificarea asistată. Anulează căutarea din FullSD și actualizează API-ul."
+            : (error as Error).message === "NOT_AUTHORIZED"
+              ? "Acces expirat sau revocat. Pornește o căutare nouă din aplicația principală."
+              : "Conexiunea cu aplicația principală este întreruptă. Se reîncearcă automat.";
+        if (
+          ["NOT_AUTHORIZED", "INVALID_ASSIGNMENT"].includes(
+            (error as Error).message,
+          )
+        )
           job.state = "blocked";
         await updateJob(job);
       }

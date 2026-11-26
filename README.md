@@ -36,7 +36,7 @@ Pe serverul principal rămân necesare configurația Mongo existentă și `PARTS
 ## Execuție și protecție
 
 - API-ul autentificat principal citește piesele autoritative și creează rularea. Browserul transmite workerului un identificator și un token aleator limitat la acea rulare, valabil maximum șapte zile. Workerul preia taskurile prin API; credențialele nu trec prin browser.
-- Conturile rămân criptate pe server în această versiune. Workerul primește credențialele numai în memorie pentru taskul autorizat și deschide Chromium local în context izolat. Nu persistă parole sau cookie-uri de furnizor. Nu transferă sesiuni din browserul personal și nu ocolește CAPTCHA/2FA. Loginul este repetat per task; reutilizarea locală a sesiunilor nu este implementată.
+- Conturile rămân criptate pe server în această versiune. Workerul primește credențialele numai în memorie pentru taskul autorizat și deschide Chromium local în context izolat. Nu persistă parole. Sesiunea furnizorului este păstrată criptat local în fluxul asistat. Nu transferă sesiuni din browserul personal și nu ocolește CAPTCHA/2FA. Sesiunea se reutilizează numai după verificarea accesului în catalog; dacă lipsește sau expiră, intervine operatorul într-un browser vizibil.
 - Endpointul local verifică Host, Origin, codul de asociere și limita body. Codul este generat local și nu acordă acces general la service sau la baza centrală.
 - `.local/` conține cheia locală, codul de asociere, heartbeat/PID și lucrările criptate AES-256-GCM. Fișierele sunt create privat și atomic. Cheia de pe același calculator protejează fișierele stocate, fără a promite protecție împotriva unui cont local compromis. Directorul este ignorat de Git. Pentru reasociere, oprește aplicația, șterge numai `.local/pairing-code`, repornește și introdu noul cod în FullSD.
 - Există un singur worker local și un browser activ. Lockurile centrale serializează același cont de furnizor inclusiv între calculatoare/service-uri. Lease-ul expiră în 240 secunde, este reînnoit la 30 secunde, iar taskul are timeout de 150 secunde. După restart, o lucrare întreruptă se reia după expirarea lease-ului; taskurile finalizate nu sunt recăutate. Accesările furnizorului au semantică at-least-once.
@@ -54,3 +54,18 @@ Rulează `npm test`, `npm run typecheck` și `npm run build` din acest director.
 Verificarea separării: `npm test` (3 teste), `npm run typecheck` și `npm run build` au trecut cu dependențele proprii, instalate din lockfile-ul acestei aplicații. Integrarea centrală rămâne acoperită în FullSD de 15 suite / 73 teste. Nu s-au contactat furnizori reali.
 
 După curățarea FullSD: adaptoarele și execuția browserelor sunt întreținute exclusiv aici. Cele trei suite de mappere migrate din FullSD folosesc `node:test`; `npm test` trece 15 teste, iar TypeScript trece. FullSD păstrează numai coordonarea HTTP și validarea rezultatelor în `src/server/parts-search/` (6 suite / 27 teste centrale). Endpointurile HTTP ale integrării nu s-au schimbat.
+
+
+## Autentificare vizibilă și sesiuni locale
+
+La prima căutare pentru un cont sau când sesiunea nu mai funcționează, companionul deschide Chromium vizibil. Autentifică-te personal în fereastra furnizorului (inclusiv CAPTCHA/2FA), apoi revino la `http://127.0.0.1:3050` și apasă **Am terminat autentificarea**. Confirmarea nu este suficientă dacă nu este vizibil catalogul: aplicația cere finalizarea loginului. Poți folosi **Anulează autentificarea** sau închide fereastra furnizorului pentru a opri această căutare.
+
+Așteptarea are termen de cinci minute. Timeout-ul de căutare de 150 secunde începe numai după autentificare. Heartbeat-ul revalidează accesul, configurația și anularea în timpul așteptării; anularea din FullSD este detectată la următoarea verificare (interval 30 secunde). Autentificarea anulată/expirată nu consumă încercarea de căutare, nu se reia automat și nu marchează parola ca invalidă. O rulare nouă poate fi pornită din FullSD. După restart se abandonează cererea interactivă veche și se așteaptă expirarea lease-ului central dacă este necesar; un crash forțat poate consuma o încercare conform contractului at-least-once.
+
+Aceeași pagină/context este folosită pentru autentificare și căutare. Sesiunea salvată include cookie-uri, localStorage/IndexedDB, sessionStorage și URL-ul catalogului, criptate AES-GCM în `.local/*.session`, cu scope pentru origine/service/furnizor/revizie. Reutilizarea expiră după șapte zile; un cont/revizie diferit nu preia sesiunea precedentă. Fișierele vechi rămân criptate până la curățare și nu se promite ștergere fizică imediată la schimbarea reviziei. Nu se importă profilul sau cookie-urile browserului personal. Navigările sunt limitate la domeniile fixe ale furnizorului, inclusiv domeniile WebCat de catalog.
+
+Este necesară actualizarea API-ului FullSD: taskurile autorizate trebuie să includă `serviceGuid` și `connectionRevision`, iar finalizarea să accepte `AUTH_CANCELLED`/`AUTH_TIMEOUT`. Companionul semnalează incompatibilitatea dacă lipsesc metadatele. Cheia Mongo/criptarea centrală nu se mută aici.
+
+Aceasta este etapa cu operator uman și sesiune reutilizabilă. Agentul Codex automat și integrarea unui API AI nu sunt implementate. Nu se deschid automat site-uri reale în teste și nu se rezolvă CAPTCHA în locul utilizatorului.
+
+Verificări: 25 teste locale, TypeScript și build de producție trecute; integrarea FullSD are 29 teste trecute. Loginul real la eOriginal/Materom/WebCat și compatibilitatea selectorilor trebuie confirmate cu conturi autorizate înaintea utilizării în producție.

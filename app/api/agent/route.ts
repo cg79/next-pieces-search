@@ -5,6 +5,7 @@ import {
   pairingCode,
   workerAlive,
 } from "../../../lib/store";
+import { readySites } from "../../../lib/accounts";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
 function headers(request: Request) {
@@ -46,7 +47,10 @@ export async function POST(request: Request) {
       unknown
     >;
     if (body.action === "health")
-      return Response.json({ ready }, { headers: cors });
+      return Response.json(
+        { ready, sites: await readySites() },
+        { headers: cors },
+      );
     if (!ready)
       return Response.json(
         { error: "LOCAL_WORKER_UNAVAILABLE" },
@@ -60,7 +64,26 @@ export async function POST(request: Request) {
       body.appOrigin !== request.headers.get("origin")
     )
       throw new Error("INVALID_REQUEST");
+    // Best-effort: show piece details in the UI before the operator starts the search.
+    const details = await fetch(
+      `${body.appOrigin}/api/cars/parts-search/agent`,
+      {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${body.capability}`,
+        },
+        body: JSON.stringify({ action: "preview", runGuid: body.runGuid }),
+      },
+    )
+      .then((r) => r.json())
+      .then((r) => (r as { data?: { tasks?: never[] } }).data?.tasks)
+      .catch(() => undefined);
     await enqueue({
+      started: false,
+      details,
       runGuid: body.runGuid,
       capability: body.capability,
       appOrigin: body.appOrigin as string,

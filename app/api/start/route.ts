@@ -1,0 +1,82 @@
+import { timingSafeEqual } from "node:crypto";
+import { addLog, jobs, pairingCode, updateJob } from "../../../lib/store";
+import { clearSearches } from "../../../lib/search-log";
+import { readBoundedJson } from "@/server/parts-scraper/read-json";
+export const runtime = "nodejs";
+export async function POST(request: Request) {
+  const headers = { "Cache-Control": "no-store" };
+  try {
+    const origin = request.headers.get("origin") ?? "";
+    const host = request.headers.get("host") ?? "";
+    const code = request.headers.get("x-parts-local-code") ?? "";
+    if (
+      !["127.0.0.1:3050", "localhost:3050"].includes(host) ||
+      new URL(origin).host !== host ||
+      !/^[a-f0-9]{64}$/.test(code) ||
+      !timingSafeEqual(Buffer.from(code), Buffer.from(await pairingCode()))
+    )
+      return Response.json(
+        { error: "NOT_AUTHORIZED" },
+        { status: 403, headers },
+      );
+    const body = (await readBoundedJson(request, 1024)) as {
+      runGuid?: string;
+      action?: string;
+    };
+    const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
+    if (!job)
+      return Response.json({ error: "NOT_FOUND" }, { status: 404, headers });
+    if (body.action === "clearLog") {
+      // The worker rewrites running jobs; clearing then would be lost or race with it.
+      if (["running", "awaiting_auth"].includes(job.state))
+        return Response.json({ error: "BUSY" }, { status: 409, headers });
+      delete job.log;
+      clearSearches(job.runGuid);
+      await updateJob(job);
+      return Response.json({ cleared: true }, { headers });
+    }
+    if (job.state === "finished") {
+      // Search again: ask FullSD to reopen the finished run, then queue it locally.
+      const response = await fetch(
+        `${job.appOrigin}/api/cars/parts-search/agent`,
+        {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${job.capability}`,
+          },
+          body: JSON.stringify({ action: "restart", runGuid: job.runGuid }),
+        },
+      ).catch(() => undefined);
+      if (!response?.ok) {
+        const reason = (await response
+          ?.json()
+          .catch(() => ({}))
+          .then((r) => (r as { error?: string }).error)) as string | undefined;
+        await addLog(
+          job,
+          `Căutarea nu a putut fi repornită (${reason ?? "FullSD indisponibil"}).`,
+          "error",
+        );
+        return Response.json(
+          { error: reason ?? "UNAVAILABLE" },
+          { status: 409, headers },
+        );
+      }
+      job.state = "queued";
+      delete job.error;
+      await addLog(job, "Căutare repornită de operator.");
+    }
+    job.started = true;
+    job.updatedAt = Date.now();
+    await updateJob(job);
+    return Response.json({ started: true }, { headers });
+  } catch {
+    return Response.json(
+      { error: "INVALID_REQUEST" },
+      { status: 400, headers },
+    );
+  }
+}

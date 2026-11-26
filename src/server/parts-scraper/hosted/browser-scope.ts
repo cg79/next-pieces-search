@@ -5,47 +5,127 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-
+import type { PartsSiteId } from "@/shared/service-auto/parts-search";
+import type { SavedSession } from "../../../../lib/session-store";
 export type BrowserState = Awaited<ReturnType<BrowserContext["storageState"]>>;
-
 interface BrowserScope {
-  siteId: string;
+  siteId: PartsSiteId;
   username: string;
   password: string;
-  storageState?: BrowserState;
-  onStorageState?: (state: BrowserState) => Promise<void>;
   browser?: Browser;
   page?: Page;
   stopped: boolean;
+  /** Attached to the operator's own Chrome: never close its tabs, never read its cookies. */
+  attached?: boolean;
+}
+interface BrowserOptions {
+  siteId: PartsSiteId;
+  username: string;
+  password: string;
+  savedSession?: SavedSession;
+  onAuthentication: (
+    deadline: number,
+    signal: AbortSignal,
+    invalid: boolean,
+  ) => Promise<void>;
+  onReady: () => Promise<void>;
+  onSession: (session: Omit<SavedSession, "expiresAt">) => Promise<void>;
+  /** Loopback DevTools URL of the operator's Chrome (e.g. http://127.0.0.1:9222). */
+  cdpUrl?: string;
+  onNotice?: (message: string) => Promise<void>;
+}
+export const AUTHENTICATION_TIMEOUT_MS = 5 * 60_000;
+const providers = {
+  eoriginal: {
+    entry: "https://www3.eoriginal.ro/#/",
+    catalog: 'input[placeholder*="Cauta"]',
+  },
+  materom: {
+    entry: "https://shop.materom.ro",
+    catalog: 'input[placeholder*="Cau"]',
+  },
+  webcat: {
+    entry: "https://www.webcat-solutions.com/ro/portal/",
+    catalog: "#tp_articlesearch_txt_art_direkt",
+  },
+};
+export function isAllowedSupplierUrl(
+  siteId: PartsSiteId,
+  value: string,
+): boolean {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      (url.port !== "" && url.port !== "443")
+    )
+      return false;
+    if (siteId === "eoriginal") return url.hostname === "www3.eoriginal.ro";
+    if (siteId === "materom") return url.hostname === "shop.materom.ro";
+    return (
+      url.hostname === "www.webcat-solutions.com" ||
+      url.hostname === "carparts-cat.com" ||
+      url.hostname.endsWith(".carparts-cat.com")
+    );
+  } catch {
+    return false;
+  }
+}
+export async function catalogReady(
+  page: Page,
+  siteId: PartsSiteId,
+  timeout = 1500,
+): Promise<boolean> {
+  if (
+    page.isClosed() ||
+    !isAllowedSupplierUrl(siteId, page.url()) ||
+    /\/(login|check-device)(?:[/?#]|$)/i.test(new URL(page.url()).pathname)
+  )
+    return false;
+  try {
+    await page
+      .locator(providers[siteId].catalog)
+      .first()
+      .waitFor({ state: "visible", timeout });
+    return !(await page.locator('input[type="password"]').first().isVisible());
+  } catch {
+    return false;
+  }
 }
 const scopes = new AsyncLocalStorage<BrowserScope>();
 export const isHostedSearch = () => scopes.getStore() !== undefined;
-
-export function supplierCredentials(siteId: string): {
-  username: string;
-  password: string;
-} {
-  const scope = scopes.getStore();
-  if (scope) {
-    if (scope.siteId !== siteId || scope.stopped)
-      throw new Error("SEARCH_ABORTED");
-    return { username: scope.username, password: scope.password };
-  }
-  return {
-    username: process.env[`${siteId.toUpperCase()}_USERNAME`] ?? "",
-    password: process.env[`${siteId.toUpperCase()}_PASSWORD`] ?? "",
-  };
-}
-
-export async function hostedPage(
-  siteId: string,
-  login: (page: Page) => Promise<void>,
-): Promise<Page> {
+export function supplierCredentials(siteId: string) {
   const scope = scopes.getStore();
   if (!scope || scope.siteId !== siteId || scope.stopped)
     throw new Error("SEARCH_ABORTED");
-  if (scope.page && !scope.page.isClosed()) return scope.page;
-  const browser = await chromium.launch({ headless: true, timeout: 30_000 });
+  return { username: scope.username, password: scope.password };
+}
+export async function hostedPage(
+  siteId: string,
+  _login: (page: Page) => Promise<void>,
+): Promise<Page> {
+  const scope = scopes.getStore();
+  if (
+    !scope ||
+    scope.siteId !== siteId ||
+    scope.stopped ||
+    !scope.page ||
+    scope.page.isClosed()
+  )
+    throw new Error("SEARCH_ABORTED");
+  // Authentication and search always use this exact page/context. Adapters must not
+  // create a separate browser or repeat their login after the operator signed in.
+  return scope.page;
+}
+async function createPage(
+  scope: BrowserScope,
+  headless: boolean,
+  saved: SavedSession | undefined,
+  launch: typeof chromium.launch,
+) {
+  const browser = await launch({ headless, timeout: 30_000 });
   scope.browser = browser;
   if (scope.stopped) {
     await browser.close();
@@ -53,26 +133,117 @@ export async function hostedPage(
   }
   const context = await browser.newContext({
     acceptDownloads: false,
-    ...(scope.storageState ? { storageState: scope.storageState } : {}),
+    ...(saved ? { storageState: saved.storageState } : {}),
   });
   context.setDefaultTimeout(15_000);
-  scope.page = await context.newPage();
-  await login(scope.page);
-  return scope.page;
+  if (saved && isAllowedSupplierUrl(scope.siteId, saved.entryUrl)) {
+    await context.addInitScript(
+      ({ origin, values }) => {
+        if (location.origin === origin)
+          for (const [key, value] of Object.entries(values))
+            sessionStorage.setItem(key, value);
+      },
+      { origin: new URL(saved.entryUrl).origin, values: saved.sessionStorage },
+    );
+  }
+  // Block navigations away from the supplier, including frames and popup pages.
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    if (
+      request.isNavigationRequest() &&
+      !isAllowedSupplierUrl(scope.siteId, request.url())
+    )
+      await route.abort();
+    else await route.continue();
+  });
+  const page = await context.newPage();
+  scope.page = page;
+  page.on("popup", (popup) => {
+    void popup.close().catch(() => undefined);
+  });
+  return page;
 }
-
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+/**
+ * Attach to the operator's running Chrome and reuse its open supplier tab (or open one in
+ * the same profile), so the existing login is used. Returns false when Chrome is not
+ * reachable, so the caller falls back to its own browser.
+ */
+async function attachToOperatorChrome(
+  scope: BrowserScope,
+  cdpUrl: string,
+  connect: typeof chromium.connectOverCDP,
+  notice: (message: string) => Promise<void>,
+): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(cdpUrl);
+  } catch {
+    url = new URL("http://invalid.invalid");
+  }
+  if (url.protocol !== "http:" || !LOOPBACK.includes(url.hostname)) {
+    await notice(
+      "PARTS_CDP_URL ignorat: doar adrese loopback (127.0.0.1) sunt permise.",
+    );
+    return false;
+  }
+  let browser: Browser;
+  try {
+    browser = await connect(cdpUrl, { timeout: 5_000 });
+  } catch {
+    await notice(
+      "Chrome-ul cu port de debugging nu răspunde; folosesc un browser separat.",
+    );
+    return false;
+  }
+  const context = browser.contexts()[0];
+  if (!context) {
+    await browser.close().catch(() => undefined);
+    await notice(
+      "Chrome-ul conectat nu are un profil deschis; folosesc un browser separat.",
+    );
+    return false;
+  }
+  scope.browser = browser;
+  scope.attached = true;
+  const existing = context
+    .pages()
+    .find((page) => isAllowedSupplierUrl(scope.siteId, page.url()));
+  scope.page = existing ?? (await context.newPage());
+  await notice(
+    existing
+      ? "Folosesc tab-ul deja deschis al furnizorului din Chrome."
+      : "Deschid un tab nou al furnizorului în Chrome-ul tău.",
+  );
+  return true;
+}
+async function snapshot(
+  scope: BrowserScope,
+): Promise<Omit<SavedSession, "expiresAt">> {
+  const page = scope.page!;
+  return {
+    entryUrl: page.url(),
+    storageState: await page.context().storageState({ indexedDB: true }),
+    sessionStorage: await page.evaluate(() =>
+      Object.fromEntries(Object.entries(sessionStorage)),
+    ),
+  };
+}
 export async function withHostedBrowser<T>(
-  credentials: {
-    siteId: string;
-    username: string;
-    password: string;
-    storageState?: BrowserState;
-    onStorageState?: (state: BrowserState) => Promise<void>;
-  },
+  options: BrowserOptions,
   signal: AbortSignal,
   operation: () => Promise<T>,
+  launch: typeof chromium.launch = chromium.launch.bind(chromium),
+  connect: typeof chromium.connectOverCDP = chromium.connectOverCDP.bind(
+    chromium,
+  ),
 ): Promise<T> {
-  const scope: BrowserScope = { ...credentials, stopped: false };
+  const scope: BrowserScope = {
+    siteId: options.siteId,
+    username: options.username,
+    password: options.password,
+    stopped: false,
+  };
   let abortReject: (reason: Error) => void = () => undefined;
   const aborted = new Promise<never>((_, reject) => {
     abortReject = reject;
@@ -83,21 +254,108 @@ export async function withHostedBrowser<T>(
     abortReject(new Error("SEARCH_ABORTED"));
   };
   signal.addEventListener("abort", stop, { once: true });
+  let work: Promise<T> | undefined;
+  let authenticationTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     if (signal.aborted) throw new Error("SEARCH_ABORTED");
-    return await Promise.race([
-      scopes.run(scope, async () => {
-        const result = await operation();
-        if (scope.stopped) throw new Error("SEARCH_ABORTED");
-        if (scope.onStorageState && scope.page)
-          await scope.onStorageState(await scope.page.context().storageState());
-        return result;
-      }),
-      aborted,
-    ]);
+    work = scopes.run(scope, async () => {
+      const saved =
+        options.savedSession &&
+        options.savedSession.expiresAt > Date.now() &&
+        isAllowedSupplierUrl(scope.siteId, options.savedSession.entryUrl)
+          ? options.savedSession
+          : undefined;
+      let ready = false;
+      if (
+        options.cdpUrl &&
+        (await attachToOperatorChrome(
+          scope,
+          options.cdpUrl,
+          connect,
+          options.onNotice ?? (async () => undefined),
+        ))
+      ) {
+        const page = scope.page!;
+        try {
+          await page.goto(providers[scope.siteId].entry, {
+            waitUntil: "domcontentloaded",
+            timeout: 30_000,
+          });
+          ready = await catalogReady(page, scope.siteId, 15_000);
+        } catch {
+          if (scope.stopped) throw new Error("SEARCH_ABORTED");
+        }
+      } else if (saved) {
+        const page = await createPage(scope, true, saved, launch);
+        try {
+          await page.goto(saved.entryUrl, {
+            waitUntil: "domcontentloaded",
+            timeout: 30_000,
+          });
+          ready = await catalogReady(page, scope.siteId, 15_000);
+        } catch {
+          if (scope.stopped) throw new Error("SEARCH_ABORTED");
+        }
+      }
+      if (!ready) {
+        let page: Page;
+        if (scope.attached) {
+          // The operator signs in on their own tab; it is already on the supplier entry.
+          page = scope.page!;
+        } else {
+          await scope.browser?.close();
+          if (scope.stopped) throw new Error("SEARCH_ABORTED");
+          page = await createPage(scope, false, undefined, launch);
+          await page.goto(providers[scope.siteId].entry, {
+            waitUntil: "domcontentloaded",
+            timeout: 30_000,
+          });
+        }
+        const deadline = Date.now() + AUTHENTICATION_TIMEOUT_MS;
+        const authController = new AbortController();
+        authenticationTimer = setTimeout(
+          () => authController.abort(),
+          AUTHENTICATION_TIMEOUT_MS,
+        );
+        const disconnected = () => authController.abort();
+        scope.browser!.once("disconnected", disconnected);
+        const authSignal = AbortSignal.any([signal, authController.signal]);
+        let invalid = false;
+        try {
+          while (true) {
+            if (authSignal.aborted) throw new Error("SEARCH_ABORTED");
+            await options.onAuthentication(deadline, authSignal, invalid);
+            if (await catalogReady(page, scope.siteId)) break;
+            invalid = true;
+          }
+        } catch (error) {
+          if (signal.aborted) throw new Error("SEARCH_ABORTED");
+          if (Date.now() >= deadline) throw new Error("AUTH_TIMEOUT");
+          if (page.isClosed() || !scope.browser!.isConnected())
+            throw new Error("AUTH_CANCELLED");
+          throw error;
+        } finally {
+          clearTimeout(authenticationTimer);
+          scope.browser!.removeListener("disconnected", disconnected);
+        }
+      }
+      if (scope.stopped || signal.aborted) throw new Error("SEARCH_ABORTED");
+      // Never snapshot an attached Chrome: its context holds the operator's other cookies.
+      if (!scope.attached) await options.onSession(await snapshot(scope));
+      await options.onReady(); // The 150-second search timeout starts after sign-in.
+      const result = await operation();
+      if (scope.stopped || signal.aborted) throw new Error("SEARCH_ABORTED");
+      if (!scope.attached && (await catalogReady(scope.page!, scope.siteId)))
+        await options.onSession(await snapshot(scope));
+      return result;
+    });
+    return await Promise.race([work, aborted]);
   } finally {
-    signal.removeEventListener("abort", stop);
+    clearTimeout(authenticationTimer);
     scope.stopped = true;
+    signal.removeEventListener("abort", stop);
     await scope.browser?.close().catch(() => undefined);
+    // Finish handoff/session callbacks before the worker writes its result outbox.
+    await work?.catch(() => undefined);
   }
 }

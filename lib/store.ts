@@ -25,8 +25,26 @@ export interface LocalJob {
   runGuid: string;
   capability: string;
   appOrigin: string;
-  state: "queued" | "running" | "finished" | "blocked";
+  state: "queued" | "running" | "awaiting_auth" | "finished" | "blocked";
+  authentication?: {
+    requestId: string;
+    siteId: string;
+    deadline: number;
+    message: string;
+  };
   updatedAt: number;
+  /** Search runs only after the operator presses "Caută". */
+  started?: boolean;
+  details?: {
+    pieceName: string;
+    siteId: string;
+    code: string;
+    brand: string;
+    vin: string;
+    terms: string[];
+  }[];
+  /** What the worker did for this search, newest last (capped). Never holds credentials. */
+  log?: { at: number; level: "info" | "error"; message: string }[];
   error?: string;
   pendingResult?: Record<string, unknown>;
 }
@@ -53,16 +71,16 @@ async function secret(name: string) {
   return (await readFile(file, "utf8")).trim();
 }
 export const pairingCode = () => secret("pairing-code");
-async function encrypt(job: LocalJob) {
+async function encryptValue(value: unknown, scope: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv(
     "aes-256-gcm",
     Buffer.from(await secret("queue-key"), "hex"),
     iv,
   );
-  cipher.setAAD(Buffer.from(job.runGuid));
+  cipher.setAAD(Buffer.from(scope));
   const encrypted = Buffer.concat([
-    cipher.update(JSON.stringify(job)),
+    cipher.update(JSON.stringify(value)),
     cipher.final(),
   ]);
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
@@ -72,14 +90,27 @@ export function jobPath(guid: string) {
   return path.join(dataDir, `${guid}.job`);
 }
 export async function enqueue(job: LocalJob) {
-  const encrypted = await encrypt(job);
+  const encrypted = await encryptValue(job, job.runGuid);
   await createOnce(jobPath(job.runGuid), encrypted);
 }
 export async function updateJob(job: LocalJob) {
   const file = jobPath(job.runGuid);
-  const temporary = `${file}.tmp`;
-  await writeFile(temporary, await encrypt(job), { mode: 0o600 });
+  const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  await writeFile(temporary, await encryptValue(job, job.runGuid), {
+    mode: 0o600,
+  });
   await rename(temporary, file);
+}
+export async function addLog(
+  job: LocalJob,
+  message: string,
+  level: "info" | "error" = "info",
+) {
+  job.log = [
+    ...(job.log ?? []),
+    { at: Date.now(), level, message: message.slice(0, 400) },
+  ].slice(-300);
+  await updateJob(job);
 }
 export async function jobs(): Promise<LocalJob[]> {
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
@@ -87,21 +118,7 @@ export async function jobs(): Promise<LocalJob[]> {
   for (const file of await readdir(dataDir)) {
     if (!/^[a-f0-9-]{36}\.job$/.test(file)) continue;
     const encrypted = await readFile(path.join(dataDir, file));
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      Buffer.from(await secret("queue-key"), "hex"),
-      encrypted.subarray(0, 12),
-    );
-    decipher.setAAD(Buffer.from(file.slice(0, -4)));
-    decipher.setAuthTag(encrypted.subarray(12, 28));
-    result.push(
-      JSON.parse(
-        Buffer.concat([
-          decipher.update(encrypted.subarray(28)),
-          decipher.final(),
-        ]).toString("utf8"),
-      ) as LocalJob,
-    );
+    result.push(await decryptValue<LocalJob>(encrypted, file.slice(0, -4)));
   }
   return result;
 }
@@ -114,4 +131,61 @@ export async function workerAlive() {
   } catch {
     return false;
   }
+}
+
+async function decryptValue<T>(encrypted: Buffer, scope: string): Promise<T> {
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    Buffer.from(await secret("queue-key"), "hex"),
+    encrypted.subarray(0, 12),
+  );
+  decipher.setAAD(Buffer.from(scope));
+  decipher.setAuthTag(encrypted.subarray(12, 28));
+  return JSON.parse(
+    Buffer.concat([
+      decipher.update(encrypted.subarray(28)),
+      decipher.final(),
+    ]).toString("utf8"),
+  ) as T;
+}
+function privatePath(name: string) {
+  if (!/^(accounts|[a-f0-9.-]+\.(session|auth))$/.test(name))
+    throw new Error("INVALID_REQUEST");
+  return path.join(dataDir, name);
+}
+export async function readPrivateJson<T>(
+  name: string,
+  scope: string,
+): Promise<T | undefined> {
+  try {
+    return await decryptValue<T>(await readFile(privatePath(name)), scope);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+export async function writePrivateJson(
+  name: string,
+  scope: string,
+  value: unknown,
+) {
+  const file = privatePath(name);
+  const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  await writeFile(temporary, await encryptValue(value, scope), {
+    flag: "wx",
+    mode: 0o600,
+  });
+  await rename(temporary, file);
+}
+export async function writePrivateOnce(
+  name: string,
+  scope: string,
+  value: unknown,
+) {
+  await createOnce(privatePath(name), await encryptValue(value, scope));
+}
+export async function removePrivateFile(name: string) {
+  await unlink(privatePath(name)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
 }

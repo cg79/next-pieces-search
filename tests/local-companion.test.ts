@@ -49,12 +49,12 @@ test("requires both an approved origin and the local pairing code", async () => 
   const offline = await route.POST(
     request("https://fullsd.com", code, { action: "health" }),
   );
-  assert.deepEqual(await offline.json(), { ready: false });
+  assert.deepEqual(await offline.json(), { ready: false, sites: [] });
   await writeFile(path.join(directory, "heartbeat"), "ready");
   const ready = await route.POST(
     request("https://fullsd.com", code, { action: "health" }),
   );
-  assert.deepEqual(await ready.json(), { ready: true });
+  assert.deepEqual(await ready.json(), { ready: true, sites: [] });
 });
 test("persists an encrypted, idempotent queue and durable result outbox", async () => {
   const code = await store.pairingCode();
