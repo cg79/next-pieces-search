@@ -166,7 +166,10 @@ async function createPage(
   const page = await context.newPage();
   scope.page = page;
   page.on("popup", (popup) => {
-    void popup.close().catch(() => undefined);
+    // Supplier login may open the catalog in a new tab. Navigation policy above
+    // still prevents leaving the supplier domains.
+    if (!isAllowedSupplierUrl(scope.siteId, popup.url()) && popup.url() !== "about:blank")
+      void popup.close().catch(() => undefined);
   });
   return page;
 }
@@ -213,9 +216,18 @@ async function attachToOperatorChrome(
   }
   scope.browser = browser;
   scope.attached = true;
-  const existing = context
-    .pages()
-    .find((page) => isAllowedSupplierUrl(scope.siteId, page.url()));
+  const candidates = context.pages().filter(
+    (page) => isAllowedSupplierUrl(scope.siteId, page.url()),
+  );
+  // Prefer the actual catalog over an older login/portal tab.
+  let existing: Page | undefined;
+  for (const page of candidates) {
+    if (await catalogReady(page, scope.siteId, 500)) {
+      existing = page;
+      break;
+    }
+  }
+  existing ??= candidates[0];
   scope.page = existing ?? (await context.newPage());
   await notice(
     existing
@@ -284,11 +296,14 @@ export async function withHostedBrowser<T>(
       ) {
         const page = scope.page!;
         try {
-          await page.goto(providers[scope.siteId].entry, {
-            waitUntil: "domcontentloaded",
-            timeout: 30_000,
-          });
-          ready = await catalogReady(page, scope.siteId, 15_000);
+          ready = await catalogReady(page, scope.siteId, 500);
+          if (!ready) {
+            await page.goto(providers[scope.siteId].entry, {
+              waitUntil: "domcontentloaded",
+              timeout: 30_000,
+            });
+            ready = await catalogReady(page, scope.siteId, 15_000);
+          }
         } catch {
           if (scope.stopped) throw new Error("SEARCH_ABORTED");
         }
@@ -327,6 +342,19 @@ export async function withHostedBrowser<T>(
         const disconnected = () => authController.abort();
         scope.browser!.once("disconnected", disconnected);
         const authSignal = AbortSignal.any([signal, authController.signal]);
+        // Authentication can finish in another tab of this same browser context.
+        // Adopt only a verified supplier catalog, so the scraper uses that exact page.
+        const findCatalog = async () => {
+          const candidates = [...new Set([page, ...page.context().pages()])];
+          for (const candidate of candidates) {
+            if (await catalogReady(candidate, scope.siteId, 500)) {
+              page = candidate;
+              scope.page = candidate;
+              return true;
+            }
+          }
+          return false;
+        };
         let invalid = false;
         try {
           while (true) {
@@ -338,7 +366,7 @@ export async function withHostedBrowser<T>(
             const poll = setInterval(() => {
               if (checking) return;
               checking = true;
-              void catalogReady(page, scope.siteId)
+              void findCatalog()
                 .then((ok) => ok && detected.abort())
                 .catch(() => undefined)
                 .finally(() => (checking = false));
@@ -355,7 +383,7 @@ export async function withHostedBrowser<T>(
             } finally {
               clearInterval(poll);
             }
-            if (await catalogReady(page, scope.siteId)) break;
+            if (await findCatalog()) break;
             invalid = true;
           }
         } catch (error) {

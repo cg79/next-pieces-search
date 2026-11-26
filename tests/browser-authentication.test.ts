@@ -35,6 +35,7 @@ function fixture(authenticated = false) {
       }),
     };
     context = {
+      pages: () => [this.page],
       setDefaultTimeout: () => undefined,
       addInitScript: async () => undefined,
       route: async () => undefined,
@@ -245,7 +246,7 @@ test("attached Chrome: reuses the open supplier tab, never snapshots cookies or 
   const page = {
     isClosed: () => false,
     url: () => "https://www3.eoriginal.ro/#/orders",
-    goto: async () => undefined,
+    goto: async () => assert.fail("must not navigate away from an authenticated tab"),
     on: () => undefined,
     close: async () => calls.push("page-closed"),
     context: () => ({
@@ -322,4 +323,50 @@ test("attached Chrome: reuses the open supplier tab, never snapshots cookies or 
       )) as unknown as typeof chromium.connectOverCDP,
   );
   assert.match(notices[0]!, /loopback/);
+});
+
+
+test("WebCat authentication in a new catalog tab resumes automatically on that exact tab", async () => {
+  const fake = fixture();
+  const notices: string[] = [];
+  let catalog: Page | undefined;
+  const result = await withHostedBrowser(
+    {
+      siteId: "webcat",
+      username: "u",
+      password: "p",
+      onAuthentication: async (_deadline, signal) => {
+        const browser = fake.browsers.at(-1)!;
+        const catalogPage = {
+          ...browser.page,
+          url: () => "https://web4.carparts-cat.com/catalog",
+          locator: (selector: string) => ({
+            first: () => ({
+              waitFor: async () => {
+                assert.equal(selector, "#tp_articlesearch_txt_art_direkt");
+              },
+              isVisible: async () => false,
+            }),
+          }),
+        };
+        catalog = catalogPage as unknown as Page;
+        browser.context.pages = () => [browser.page, catalogPage];
+        // No manual confirmation: the automatic detector must end this wait.
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("SEARCH_ABORTED")), { once: true });
+        });
+      },
+      onNotice: async (message) => { notices.push(message); },
+      onReady: async () => undefined,
+      onSession: async () => undefined,
+    },
+    AbortSignal.timeout(10_000),
+    async () => {
+      assert.equal(await hostedPage("webcat", async () => undefined), catalog);
+      return "searched";
+    },
+    fake.launch,
+  );
+  assert.equal(result, "searched");
+  assert.ok(notices.some((message) => message.includes("detectată automat")));
 });

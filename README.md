@@ -27,7 +27,7 @@ Aplicația are propriul `package.json`, lockfile, `node_modules`, configurație 
 2. Copiază codul de asociere în câmpul cu același nume din service → Piese → Caută la furnizori. Codul se păstrează în browserul operatorului; nu îl publica.
 3. Configurează conturile furnizorilor în FullSD, selectează până la 20 de piese și apasă Începe căutarea.
 4. Acordă permisiunea browserului pentru acces local dacă este cerută. Dacă cererea nu a fost confirmată, folosește Retrimite local. Același buton permite reconectarea după redeschiderea paginii; retrimiterea aceleiași rulări nu creează o a doua lucrare locală.
-5. Progresul, rezultatele, anularea și istoricul rămân în FullSD. Interfața locală oferă o listă de stare, actualizată prin linkul Actualizează starea.
+5. Progresul, rezultatele, anularea și istoricul rămân în FullSD. Interfața locală actualizează automat starea prin SSE (`/api/events`), la schimbarea lucrărilor, rezultatelor, conturilor sau disponibilității workerului. Nu face refresh periodic. Conexiunea se reface automat după o întrerupere și recuperează starea curentă; butonul Actualizează starea rămâne disponibil manual.
 
 Implicit sunt acceptate `https://fullsd.com` și `http://localhost:3000`. Pentru altă origine, copiază `.env.example` în `.env.local` și setează `PARTS_LOCAL_ALLOWED_ORIGINS` cu originile exacte separate prin virgulă. Next și workerul încarcă aceeași configurație. Nu utiliza wildcard. Callback-ul este construit exclusiv din originea aprobată; redirecturile nu sunt urmate.
 
@@ -58,7 +58,7 @@ După curățarea FullSD: adaptoarele și execuția browserelor sunt întreținu
 
 ## Autentificare vizibilă și sesiuni locale
 
-La prima căutare pentru un cont sau când sesiunea nu mai funcționează, companionul deschide Chromium vizibil. Autentifică-te personal în fereastra furnizorului (inclusiv CAPTCHA/2FA), apoi revino la `http://127.0.0.1:3050` și apasă **Am terminat autentificarea**. Confirmarea nu este suficientă dacă nu este vizibil catalogul: aplicația cere finalizarea loginului. Poți folosi **Anulează autentificarea** sau închide fereastra furnizorului pentru a opri această căutare.
+La prima căutare pentru un cont sau când sesiunea nu mai funcționează, companionul deschide Chromium vizibil. Autentifică-te personal în fereastra furnizorului (inclusiv CAPTCHA/2FA), căutarea continuă automat când câmpul de căutare al catalogului devine vizibil. Catalogul poate fi în tabul inițial sau într-un tab nou din același context de browser al workerului. Dacă detecția întârzie, revino la `http://127.0.0.1:3050` și apasă **Am terminat autentificarea**. Confirmarea nu este suficientă dacă nu este vizibil catalogul: aplicația cere finalizarea loginului. Poți folosi **Anulează autentificarea** sau închide fereastra furnizorului pentru a opri această căutare.
 
 Așteptarea are termen de cinci minute. Timeout-ul de căutare de 150 secunde începe numai după autentificare. Heartbeat-ul revalidează accesul, configurația și anularea în timpul așteptării; anularea din FullSD este detectată la următoarea verificare (interval 30 secunde). Autentificarea anulată/expirată nu consumă încercarea de căutare, nu se reia automat și nu marchează parola ca invalidă. O rulare nouă poate fi pornită din FullSD. După restart se abandonează cererea interactivă veche și se așteaptă expirarea lease-ului central dacă este necesar; un crash forțat poate consuma o încercare conform contractului at-least-once.
 
