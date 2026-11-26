@@ -7,7 +7,6 @@ import { claudeLoggedIn } from "../lib/claude-login";
 import { searchesFor } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
 import PieceTabs from "./piece-tabs";
-import ClearLogButton from "./clear-log-button";
 import DeleteSearchButton from "./delete-search-button";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
@@ -24,15 +23,6 @@ const stateLabel = (job: LocalJob) =>
           : job.started === false
             ? "Așteaptă apăsarea „Caută”"
             : "În așteptare";
-// Log lines not tied to one piece (or when FullSD sent no piece details).
-const generalLog = (job: LocalJob) =>
-  (job.log ?? []).filter(
-    (e) =>
-      !job.details?.some((d) =>
-        e.message.startsWith(`${d.pieceName} · ${d.siteId}: `),
-      ),
-  );
-const hasSearches = (runGuid: string) => searchesFor(runGuid).length > 0;
 const money = (value: unknown, currency: unknown, vat: unknown) =>
   typeof value === "number"
     ? `${value} ${String(currency ?? "")}${vat === 1 ? " cu TVA" : vat === 0 ? " fără TVA" : ""}`
@@ -247,6 +237,11 @@ export default async function Page({
                               <PieceTabs
                                 key={i}
                                 detail={d}
+                                runGuid={job.runGuid}
+                                code={code}
+                                busy={["running", "awaiting_auth"].includes(
+                                  job.state,
+                                )}
                                 log={(job.log ?? [])
                                   .filter((e) => e.message.startsWith(prefix))
                                   .map((e) => ({
@@ -257,30 +252,6 @@ export default async function Page({
                             );
                           })}
                         </div>
-                      ) : null}
-                      {generalLog(job).length ? (
-                        <details className="log">
-                          <summary>
-                            Jurnal general ({generalLog(job).length})
-                          </summary>
-                          <ol>
-                            {generalLog(job).map((entry, i) => (
-                              <li
-                                key={i}
-                                className={
-                                  entry.level === "error" ? "error" : ""
-                                }
-                              >
-                                <time>
-                                  {new Date(entry.at).toLocaleTimeString(
-                                    "ro-RO",
-                                  )}
-                                </time>{" "}
-                                {entry.message}
-                              </li>
-                            ))}
-                          </ol>
-                        </details>
                       ) : null}
                       {job.started === false && job.state === "queued" && (
                         <StartButton
@@ -299,15 +270,6 @@ export default async function Page({
                       )}
                       <Searches runGuid={job.runGuid} />
                       <div className="job-actions">
-                        {(job.log?.length || hasSearches(job.runGuid)) && (
-                          <ClearLogButton
-                            runGuid={job.runGuid}
-                            code={code}
-                            disabled={["running", "awaiting_auth"].includes(
-                              job.state,
-                            )}
-                          />
-                        )}
                         <DeleteSearchButton
                           runGuid={job.runGuid}
                           code={code}

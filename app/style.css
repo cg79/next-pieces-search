@@ -331,3 +331,9 @@ input[type="checkbox"] {
 .piece .log ol {
   margin: 0;
 }
+.job-actions.center {
+  justify-content: center;
+}
+.job-actions.center > :last-child {
+  margin-left: 0;
+}

@@ -127,12 +127,25 @@ export function searchesFor(runGuid: string): LoggedSearch[] {
         .all(row.id),
     }));
 }
-export function clearSearches(runGuid: string) {
+function deleteWhere(where: string, ...values: string[]) {
   const conn = db();
   conn
     .prepare(
-      "DELETE FROM results WHERE search_id IN (SELECT id FROM searches WHERE run_guid = ?)",
+      `DELETE FROM results WHERE search_id IN (SELECT id FROM searches WHERE ${where})`,
     )
-    .run(runGuid);
-  conn.prepare("DELETE FROM searches WHERE run_guid = ?").run(runGuid);
+    .run(...values);
+  conn.prepare(`DELETE FROM searches WHERE ${where}`).run(...values);
 }
+export const clearSearches = (runGuid: string) =>
+  deleteWhere("run_guid = ?", runGuid);
+export const clearPieceSearches = (
+  runGuid: string,
+  pieceName: string,
+  siteId: string,
+) =>
+  deleteWhere(
+    "run_guid = ? AND piece_name IS ? AND site_id = ?",
+    runGuid,
+    pieceName,
+    siteId,
+  );

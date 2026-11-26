@@ -65,14 +65,25 @@ test("a finished search can be restarted, a refusal is reported, and the log is 
           "x-parts-local-code": code,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ runGuid, action: "clearLog" }),
+        body: JSON.stringify({
+          runGuid,
+          action: "clearLog",
+          pieceName: "Filtru",
+          siteId: "materom",
+        }),
       }),
     );
+  await store.addLog((await store.jobs())[0]!, "Filtru · materom: pas");
   assert.equal((await clear()).status, 200);
   const cleared = (await store.jobs())[0]!;
-  assert.equal(cleared.log, undefined);
+  // Only this piece's lines go; the job-level line stays.
+  assert.ok(
+    cleared.log!.length > 0 &&
+      !cleared.log!.some((e) => e.message.includes("Filtru")),
+  );
+
   await store.updateJob({ ...cleared, state: "running" });
   await store.addLog({ ...cleared, state: "running" }, "pas");
   assert.equal((await clear()).status, 409);
-  assert.equal((await store.jobs())[0]!.log?.length, 1);
+  assert.equal((await store.jobs())[0]!.log?.length, cleared.log!.length + 1);
 });

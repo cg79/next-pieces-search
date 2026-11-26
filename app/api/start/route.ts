@@ -6,7 +6,7 @@ import {
   removeJob,
   updateJob,
 } from "../../../lib/store";
-import { clearSearches } from "../../../lib/search-log";
+import { clearPieceSearches, clearSearches } from "../../../lib/search-log";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
@@ -25,9 +25,11 @@ export async function POST(request: Request) {
         { error: "NOT_AUTHORIZED" },
         { status: 403, headers },
       );
-    const body = (await readBoundedJson(request, 1024)) as {
+    const body = (await readBoundedJson(request, 4096)) as {
       runGuid?: string;
       action?: string;
+      pieceName?: string;
+      siteId?: string;
     };
     const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
     if (!job)
@@ -36,8 +38,12 @@ export async function POST(request: Request) {
       // The worker rewrites running jobs; clearing then would be lost or race with it.
       if (["running", "awaiting_auth"].includes(job.state))
         return Response.json({ error: "BUSY" }, { status: 409, headers });
-      delete job.log;
-      clearSearches(job.runGuid);
+      if (typeof body.pieceName !== "string" || typeof body.siteId !== "string")
+        throw new Error("INVALID_REQUEST");
+      // Clears one piece's log lines (they start with "<piece> · <site>: ") and its results.
+      const prefix = `${body.pieceName} · ${body.siteId}: `;
+      job.log = job.log?.filter((e) => !e.message.startsWith(prefix));
+      clearPieceSearches(job.runGuid, body.pieceName, body.siteId);
       await updateJob(job);
       return Response.json({ cleared: true }, { headers });
     }

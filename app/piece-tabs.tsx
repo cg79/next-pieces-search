@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import ClearLogButton from "./clear-log-button";
 interface Entry {
   at: number;
   level: "info" | "error";
@@ -16,9 +17,15 @@ interface Detail {
 export default function PieceTabs({
   detail,
   log,
+  runGuid,
+  code,
+  busy,
 }: {
   detail: Detail;
   log: Entry[];
+  runGuid: string;
+  code: string;
+  busy: boolean;
 }) {
   const [tab, setTab] = useState<"details" | "log">("details");
   const rows: [string, string][] = [
@@ -70,6 +77,15 @@ export default function PieceTabs({
               </li>
             ))}
           </ol>
+          <div className="job-actions center">
+            <ClearLogButton
+              runGuid={runGuid}
+              pieceName={detail.pieceName}
+              siteId={detail.siteId}
+              code={code}
+              disabled={busy}
+            />
+          </div>
         </div>
       )}
     </div>

@@ -3,10 +3,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 export default function ClearLogButton({
   runGuid,
+  pieceName,
+  siteId,
   code,
   disabled,
 }: {
   runGuid: string;
+  pieceName: string;
+  siteId: string;
   code: string;
   disabled: boolean;
 }) {
@@ -28,7 +32,12 @@ export default function ClearLogButton({
               "Content-Type": "application/json",
               "X-Parts-Local-Code": code,
             },
-            body: JSON.stringify({ runGuid, action: "clearLog" }),
+            body: JSON.stringify({
+              runGuid,
+              action: "clearLog",
+              pieceName,
+              siteId,
+            }),
           });
         } finally {
           setBusy(false);
