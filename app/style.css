@@ -593,8 +593,6 @@ summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
 .offers-table td:nth-child(4), .offers-table td:nth-child(5) { min-width: 125px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-.requirements-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 10px; }
-.requirements-toolbar button { padding: 8px 12px; }
 .requirements-document, .implementation-transcript { border: 1px solid #a8bcc8; border-radius: 10px; padding: 18px; background: #fff; overflow-wrap: anywhere; }
 .requirements-document { min-height: 230px; max-height: 550px; overflow-y: auto; }
 .requirements-document p, .implementation-transcript p { margin: 0 0 10px; line-height: 1.6; }

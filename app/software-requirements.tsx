@@ -124,13 +124,6 @@ export default function SoftwareRequirements({ code, claudeReady }: { code: stri
     <div className="row"><h2>Cerințe soft</h2><span className={snapshot?.workerAlive ? "badge ready" : "badge"}>{snapshot?.workerAlive ? "Agent de implementare disponibil" : "Worker de implementare oprit"}</span></div>
     <p>Descrie schimbarea dorită și rezultatul așteptat. Claude aplică modificările în codul acestei aplicații și afișează aici progresul și verificările.</p>
     <p className="note">Modificările sunt salvate în sursele acestei instalări. Pentru o aplicație pornită în producție, devin vizibile după recompilare și repornire.</p>
-    <div className="requirements-toolbar" role="toolbar" aria-label="Formatarea cerințelor">
-      <button type="button" className="secondary" disabled={!editor || !snapshot} onClick={() => editor?.chain().focus().toggleBold().run()}>Aldin</button>
-      <button type="button" className="secondary" disabled={!editor || !snapshot} onClick={() => editor?.chain().focus().toggleItalic().run()}>Cursiv</button>
-      <button type="button" className="secondary" disabled={!editor || !snapshot} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>Titlu</button>
-      <button type="button" className="secondary" disabled={!editor || !snapshot} onClick={() => editor?.chain().focus().toggleBulletList().run()}>Listă</button>
-      <button type="button" className="secondary" disabled={!editor || !snapshot} onClick={() => editor?.chain().focus().toggleOrderedList().run()}>Pași</button>
-    </div>
     <EditorContent editor={editor} />
     <p className="note">{dirty ? "Ai modificări nesalvate." : snapshot ? "Cerințele sunt salvate local." : "Se încarcă documentul…"} Implementarea folosește contul Claude Code și consumă din abonamentul acestuia.</p>
     <div className="actions">
