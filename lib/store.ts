@@ -178,7 +178,7 @@ async function decryptValue<T>(encrypted: Buffer, scope: string): Promise<T> {
   ) as T;
 }
 function privatePath(name: string) {
-  if (!/^(accounts|software-requirements|[a-f0-9.-]+\.(session|auth|control|software|software-stop|software-backup))$/.test(name))
+  if (!/^(accounts|software-requirements|[a-f0-9.-]+\.(session|auth|control|software|software-stop|software-backup|software-answer))$/.test(name))
     throw new Error("INVALID_REQUEST");
   return path.join(dataDir, name);
 }

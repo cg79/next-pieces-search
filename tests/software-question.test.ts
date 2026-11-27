@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import path from "node:path";
+import { tmpdir } from "node:os";
+test("the agent's question waits for the user's answer, which is accepted once", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "parts-software-question-"));
+  process.env.PARTS_LOCAL_DATA_DIR = directory;
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const software = await import("../lib/software/store");
+  const run = await software.queueSoftwareRun("Cerință");
+  run.messages.push({ id: 2, at: Date.now(), role: "question", text: "Ce variantă?", options: ["A", "B"] });
+  await software.saveSoftwareRun(run);
+  await assert.rejects(software.answerSoftwareQuestion(run.id, 1, "A"), /QUESTION_NOT_OPEN/);
+  await assert.rejects(software.answerSoftwareQuestion(run.id, 2, "  "), /INVALID_REQUEST/);
+  assert.equal(await software.softwareAnswer(run.id, 2), undefined);
+  await software.answerSoftwareQuestion(run.id, 2, " B ");
+  assert.equal(await software.softwareAnswer(run.id, 2), "B");
+  await assert.rejects(software.answerSoftwareQuestion(run.id, 2, "A"), /QUESTION_NOT_OPEN/);
+});

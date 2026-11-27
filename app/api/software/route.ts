@@ -1,5 +1,5 @@
 import { authorizeSoftwareRequest } from "../../../lib/software/auth";
-import { isActive, queueSoftwareRun, saveSoftwareDraft, softwareMutation, softwareRuns, softwareSnapshot, softwareWorkerAlive, stopSoftwareRun } from "../../../lib/software/store";
+import { answerSoftwareQuestion, isActive, queueSoftwareRun, saveSoftwareDraft, softwareMutation, softwareRuns, softwareSnapshot, softwareWorkerAlive, stopSoftwareRun } from "../../../lib/software/store";
 import { requirementDocument } from "../../../lib/software/document";
 import { claudeLoggedIn } from "../../../lib/claude-login";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
@@ -23,13 +23,14 @@ export async function POST(request: Request) {
         const { text } = await saveSoftwareDraft(body.document, body.version);
         await queueSoftwareRun(text);
       } else if (body.action === "cancel") await stopSoftwareRun(body.id);
+      else if (body.action === "answer") await answerSoftwareQuestion(body.id, body.questionId, body.text);
       else throw new Error("INVALID_REQUEST");
       return Response.json(await softwareSnapshot(), { headers });
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "REQUEST_FAILED";
-    const permitted = ["NOT_AUTHORIZED", "DRAFT_CONFLICT", "IMPLEMENTATION_BUSY", "EMPTY_REQUIREMENTS", "SOFTWARE_WORKER_UNAVAILABLE", "CLAUDE_NOT_AUTHENTICATED", "INVALID_DOCUMENT", "DOCUMENT_TOO_LARGE", "INVALID_REQUEST", "RUN_NOT_ACTIVE"];
-    const status = reason === "NOT_AUTHORIZED" ? 403 : ["DRAFT_CONFLICT", "IMPLEMENTATION_BUSY", "RUN_NOT_ACTIVE"].includes(reason) ? 409 : reason === "SOFTWARE_WORKER_UNAVAILABLE" ? 503 : 400;
+    const permitted = ["NOT_AUTHORIZED", "DRAFT_CONFLICT", "IMPLEMENTATION_BUSY", "EMPTY_REQUIREMENTS", "SOFTWARE_WORKER_UNAVAILABLE", "CLAUDE_NOT_AUTHENTICATED", "INVALID_DOCUMENT", "DOCUMENT_TOO_LARGE", "INVALID_REQUEST", "RUN_NOT_ACTIVE", "QUESTION_NOT_OPEN"];
+    const status = reason === "NOT_AUTHORIZED" ? 403 : ["DRAFT_CONFLICT", "IMPLEMENTATION_BUSY", "RUN_NOT_ACTIVE", "QUESTION_NOT_OPEN"].includes(reason) ? 409 : reason === "SOFTWARE_WORKER_UNAVAILABLE" ? 503 : 400;
     return Response.json({ error: permitted.includes(reason) ? reason : "REQUEST_FAILED" }, { status, headers });
   }
 }

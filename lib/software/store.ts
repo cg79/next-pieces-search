@@ -4,7 +4,7 @@ import path from "node:path";
 import { dataDir, pairingCode, readPrivateJson, writePrivateJson, writePrivateOnce } from "../store";
 import { emptyDocument, requirementDocument, type RichNode } from "./document";
 export interface SoftwareDraft { document: RichNode; version: number; updatedAt: number; }
-export interface SoftwareMessage { id: number; at: number; role: "assistant" | "tool" | "system"; text: string; }
+export interface SoftwareMessage { id: number; at: number; role: "assistant" | "tool" | "system" | "question" | "user"; text: string; options?: string[]; }
 export interface SoftwareRun {
   id: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   prompt: string; createdAt: number; updatedAt: number; messages: SoftwareMessage[];
@@ -51,6 +51,20 @@ export async function stopSoftwareRun(id: unknown) {
   const run = (await softwareRuns()).find((r) => r.id === id);
   if (!run || !isActive(run)) throw new Error("RUN_NOT_ACTIVE");
   await writePrivateOnce(`${id}.software-stop`, `software-stop:${id}`, { stop: true });
+}
+/** The agent's open question: the last message, when it is a question nobody answered yet. */
+export const pendingQuestion = (run: SoftwareRun) => { const last = run.messages.at(-1); return last?.role === "question" ? last : undefined; };
+export async function answerSoftwareQuestion(id: unknown, questionId: unknown, text: unknown) {
+  validRunId(id);
+  const run = (await softwareRuns()).find((r) => r.id === id);
+  if (!run || !isActive(run)) throw new Error("RUN_NOT_ACTIVE");
+  if (typeof text !== "string" || !text.trim() || text.length > 4000) throw new Error("INVALID_REQUEST");
+  if (pendingQuestion(run)?.id !== questionId || await softwareAnswer(id, questionId as number)) throw new Error("QUESTION_NOT_OPEN");
+  await writePrivateOnce(`${id}-${questionId}.software-answer`, `software-answer:${id}:${questionId}`, { text: text.trim() });
+}
+export async function softwareAnswer(id: string, questionId: number) {
+  validRunId(id);
+  return (await readPrivateJson<{ text: string }>(`${id}-${questionId}.software-answer`, `software-answer:${id}:${questionId}`))?.text;
 }
 export async function softwareStopRequested(id: string) {
   validRunId(id);
