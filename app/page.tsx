@@ -6,7 +6,9 @@ import AccountsForm from "./accounts-form";
 import { claudeLoggedIn } from "../lib/claude-login";
 import { searchesFor, type LoggedSearch } from "../lib/search-log";
 import { accountViews } from "../lib/accounts";
+import { agentSettings } from "../lib/agents/registry";
 import ClaudeInstructions from "./claude-instructions";
+import AgentsManager from "./agents-manager";
 import PieceCard from "./piece-card";
 import DeleteSearchButton from "./delete-search-button";
 import LocalSearchForm from "./local-search-form";
@@ -111,12 +113,13 @@ export default async function Page({
   const accountsTab = tab === "accounts";
   const claudeTab = tab === "claude";
   const pairingTab = tab === "pairing";
-  const [code, ready, queue, accounts, loggedIn] = await Promise.all([
+  const [code, ready, queue, accounts, loggedIn, agents] = await Promise.all([
     pairingCode(),
     workerAlive(),
     jobs(),
     accountViews(),
     claudeLoggedIn(),
+    agentSettings(),
   ]);
   const visibleQueue = queue.filter((job) => matchesHistory(job, query)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
   const views = new Map(visibleQueue.map((job) => [job.runGuid, jobViews(job, searchesFor(job.runGuid), accounts)]));
@@ -179,7 +182,7 @@ export default async function Page({
           Asociere
         </Link>
         <Link href="/?tab=claude" className={claudeTab ? "active" : ""}>
-          Agent Claude
+          Agenți AI
         </Link>
         <Link href="/?tab=preferences" className={preferencesTab ? "active" : ""}>Preferințe service</Link>
         <Link href="/?tab=software" className={softwareTab ? "active" : ""}>Cerințe soft</Link>
@@ -199,24 +202,30 @@ export default async function Page({
           </p>
         </section>
       ) : claudeTab ? (
-        <section className="card">
-          <h2>Agent Claude</h2>
-          <p>
-            Bifează „Folosește AI agent” sub butonul de căutare pentru ca agentul Claude Code să caute piesa pe
-            site-ul furnizorului, folosind abonamentul tău Claude (fără cheie
-            API).{" "}
-            <strong>
-              {loggedIn ? "Autentificat." : "Neautentificat — agentul e oprit."}
-            </strong>
-          </p>
-          <h3>Cum te autentifici</h3>
-          <ClaudeInstructions />
-          <p className="note">
-            Agentul are doar uneltele de browser ale acestei aplicații: nu poate
-            rula comenzi și nu citește fișiere. Consumă din limita
-            abonamentului. Dacă ai ANTHROPIC_API_KEY setat în mediu, e ignorat.
-          </p>
-        </section>
+        <>
+          <section className="card">
+            <h2>Agent Claude</h2>
+            <p>
+              Bifează „Folosește AI agent” sub butonul de căutare pentru ca agentul Claude Code să caute piesa pe
+              site-ul furnizorului, folosind abonamentul tău Claude (fără cheie
+              API).{" "}
+              <strong>
+                {loggedIn ? "Autentificat." : "Neautentificat — agentul e oprit."}
+              </strong>
+            </p>
+            <h3>Cum te autentifici</h3>
+            <ClaudeInstructions />
+            <p className="note">
+              Agentul are doar uneltele de browser ale acestei aplicații: nu poate
+              rula comenzi și nu citește fișiere. Consumă din limita
+              abonamentului. Dacă ai ANTHROPIC_API_KEY setat în mediu, e ignorat.
+            </p>
+          </section>
+          <section className="card">
+            <h2>Alți agenți și alegerea lor</h2>
+            <AgentsManager code={code} initial={agents} claudeReady={loggedIn} />
+          </section>
+        </>
       ) : accountsTab ? (
         <>
           <section className="card">

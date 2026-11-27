@@ -18,3 +18,17 @@ test("the agent's question waits for the user's answer, which is accepted once",
   assert.equal(await software.softwareAnswer(run.id, 2), "B");
   await assert.rejects(software.answerSoftwareQuestion(run.id, 2, "A"), /QUESTION_NOT_OPEN/);
 });
+test("clearing the conversation removes runs, answers and the context, but not while a run is active", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "parts-software-clear-"));
+  process.env.PARTS_LOCAL_DATA_DIR = directory;
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const software = await import("../lib/software/store");
+  const run = await software.queueSoftwareRun("Prima cerință");
+  await assert.rejects(software.clearSoftwareConversation(), /IMPLEMENTATION_BUSY/);
+  run.status = "succeeded"; run.messages.push({ id: 2, at: Date.now(), role: "assistant", text: "Gata." });
+  await software.saveSoftwareRun(run);
+  assert.match(software.conversationContext(await software.softwareRuns()), /Utilizator: Prima cerință\nClaude: Gata\./);
+  await software.clearSoftwareConversation();
+  assert.deepEqual(await software.softwareRuns(), []);
+  assert.equal(software.conversationContext(await software.softwareRuns()), "");
+});

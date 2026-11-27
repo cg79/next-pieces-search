@@ -4,6 +4,7 @@ import { compareOffers, deliveryDays, matchLabel, normalizeBrand, priceBasis, ty
 import { defaultPreferences, parsePreferences, PREFERENCES_KEY } from "../lib/workshop";
 import { useQuote } from "./use-quote";
 import Checkbox from "./checkbox";
+import Select from "./select";
 export default function OffersComparison({ offers, runGuid }: { offers: Offer[]; runGuid: string }) {
   const [brand, setBrand] = useState("");
   const [supplier, setSupplier] = useState("");
@@ -25,14 +26,16 @@ export default function OffersComparison({ offers, runGuid }: { offers: Offer[];
         Number(preferences.brands.includes(normalizeBrand(b.brand))) - Number(preferences.brands.includes(normalizeBrand(a.brand))) ||
         Number(preferences.suppliers.includes(b.siteId)) - Number(preferences.suppliers.includes(a.siteId)) || compareOffers(a, b);
     }), [offers, stock, exact, brand, supplier, days, preferences]);
+  const brandOptions = [{ value: "", label: "Toate mărcile" }, ...[...new Set(offers.map((o) => normalizeBrand(o.brand)).filter(Boolean))].sort().map((b) => ({ value: b, label: b }))];
+  const supplierOptions = [{ value: "", label: "Toți furnizorii" }, ...[...new Map(offers.map((o) => [o.siteId, o.supplier])).entries()].map(([id, name]) => ({ value: id, label: name }))];
   return <section className="offer-comparison" aria-label="Compară ofertele">
     <h3>Compară ofertele <small>({offers.length})</small></h3>
     <p className="note">Codul exact nu confirmă compatibilitatea cu vehiculul. Prețurile sunt grupate după cod, marcă, monedă și TVA; ambalarea și transportul se verifică la furnizor.</p>
     <div className="offer-filters">
       <Checkbox checked={stock} onChange={setStock}>În stoc</Checkbox>
       <Checkbox checked={exact} onChange={setExact}>Doar cod exact</Checkbox>
-      <label>Marcă<select value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">Toate mărcile</option>{[...new Set(offers.map((o) => normalizeBrand(o.brand)).filter(Boolean))].sort().map((b) => <option key={b}>{b}</option>)}</select></label>
-      <label>Furnizor<select value={supplier} onChange={(e) => setSupplier(e.target.value)}><option value="">Toți furnizorii</option>{[...new Map(offers.map((o) => [o.siteId, o.supplier])).entries()].map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
+      <div className="select-field"><span>Marcă</span><Select ariaLabel="Marcă" value={brand} onChange={setBrand} options={brandOptions} /></div>
+      <div className="select-field"><span>Furnizor</span><Select ariaLabel="Furnizor" value={supplier} onChange={setSupplier} options={supplierOptions} /></div>
       <label>Livrare în maximum zile<input type="number" min={0} max={365} value={days} onChange={(e) => setDays(e.target.value)} placeholder="Oricând" /></label>
       <button type="button" className="secondary" onClick={() => { setBrand(""); setSupplier(""); setStock(false); setExact(false); setDays(""); }}>Resetează filtrele</button>
     </div>

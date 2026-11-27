@@ -1,5 +1,5 @@
 import { authorizeSoftwareRequest } from "../../../lib/software/auth";
-import { answerSoftwareQuestion, isActive, queueSoftwareRun, saveSoftwareDraft, softwareMutation, softwareRuns, softwareSnapshot, softwareWorkerAlive, stopSoftwareRun } from "../../../lib/software/store";
+import { answerSoftwareQuestion, clearSoftwareConversation, isActive, queueSoftwareRun, saveSoftwareDraft, softwareMutation, softwareRuns, softwareSnapshot, softwareWorkerAlive, stopSoftwareRun } from "../../../lib/software/store";
 import { requirementDocument } from "../../../lib/software/document";
 import { claudeLoggedIn } from "../../../lib/claude-login";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
@@ -22,7 +22,13 @@ export async function POST(request: Request) {
         if (!(await claudeLoggedIn())) throw new Error("CLAUDE_NOT_AUTHENTICATED");
         const { text } = await saveSoftwareDraft(body.document, body.version);
         await queueSoftwareRun(text);
-      } else if (body.action === "cancel") await stopSoftwareRun(body.id);
+      } else if (body.action === "send") {
+        if (typeof body.text !== "string" || body.text.length > 8000) throw new Error("INVALID_REQUEST");
+        if (!(await softwareWorkerAlive())) throw new Error("SOFTWARE_WORKER_UNAVAILABLE");
+        if (!(await claudeLoggedIn())) throw new Error("CLAUDE_NOT_AUTHENTICATED");
+        await queueSoftwareRun(body.text.trim());
+      } else if (body.action === "clear") await clearSoftwareConversation();
+      else if (body.action === "cancel") await stopSoftwareRun(body.id);
       else if (body.action === "answer") await answerSoftwareQuestion(body.id, body.questionId, body.text);
       else throw new Error("INVALID_REQUEST");
       return Response.json(await softwareSnapshot(), { headers });

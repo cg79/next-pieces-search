@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { dataDir, pairingCode, readPrivateJson, writePrivateJson, writePrivateOnce } from "../store";
+import { dataDir, pairingCode, readPrivateJson, removePrivateFile, writePrivateJson, writePrivateOnce } from "../store";
 import { pendingQuestion } from "./view";
 import { emptyDocument, requirementDocument, type RichNode } from "./document";
 export interface SoftwareDraft { document: RichNode; version: number; updatedAt: number; }
@@ -65,6 +65,18 @@ export async function softwareAnswer(id: string, questionId: number) {
   validRunId(id);
   return (await readPrivateJson<{ text: string }>(`${id}-${questionId}.software-answer`, `software-answer:${id}:${questionId}`))?.text;
 }
+/** "Clear": forget the discussion and Claude's context (runs, answers, stop flags). Source backups stay. */
+export async function clearSoftwareConversation() {
+  if ((await softwareRuns()).some(isActive)) throw new Error("IMPLEMENTATION_BUSY");
+  const names = (await readdir(dataDir)).filter((name) => /^[a-f0-9-]{36}(-\d+)?\.software(-answer|-stop)?$/.test(name));
+  await Promise.all(names.map(removePrivateFile));
+}
+/** What Claude remembers: earlier runs (newest first) as a short transcript. Clearing the runs clears this. */
+export const conversationContext = (older: SoftwareRun[]) => older.slice(0, 6).reverse().map((r) => [
+  `Utilizator: ${r.prompt}`,
+  ...r.messages.filter((m) => m.role === "assistant" || m.role === "question" || m.role === "user").map((m) => `${m.role === "user" ? "Utilizator" : "Claude"}: ${m.text}`),
+  ...(r.modifiedFiles.length ? [`Fișiere modificate: ${r.modifiedFiles.join(", ")}`] : []),
+].join("\n")).join("\n\n").slice(-12000);
 export async function softwareStopRequested(id: string) {
   validRunId(id);
   return (await readPrivateJson<{ stop?: boolean }>(`${id}.software-stop`, `software-stop:${id}`))?.stop === true;

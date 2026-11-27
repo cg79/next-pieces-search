@@ -180,9 +180,23 @@ export function toResult(r: Record<string, unknown>): IPartSearchResult {
     raw: { source: "agent" },
   };
 }
+// Entry point of the browser search. Uses the agent the operator selected for "browser":
+// Claude (default) or a local CLI agent added in the Agents tab. The CLI module is loaded
+// lazily because it imports this file.
+export async function runAgent(
+  options: AgentOptions,
+): Promise<IPartSearchResult[]> {
+  const { selectedAgent } = await import("./agents/registry");
+  const selected = await selectedAgent("browser");
+  if (selected.kind === "cli") {
+    const { runCliBrowserAgent } = await import("./agents/cli-browser");
+    return runCliBrowserAgent(selected.agent, options);
+  }
+  return runClaudeAgent(options);
+}
 // Runs Claude Code (signed in with `claude auth login`, so it uses the subscription, not an
 // API key) with ONLY these browser tools: no shell, no files, no settings, no user hooks.
-export async function runAgent(
+export async function runClaudeAgent(
   options: AgentOptions,
 ): Promise<IPartSearchResult[]> {
   const { page, siteId, signal, onStep } = options;

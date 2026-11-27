@@ -3,7 +3,7 @@ import path from "node:path";
 import { open, readFile, unlink, writeFile } from "node:fs/promises";
 nextEnv.loadEnvConfig(process.cwd());
 const { dataDir, pairingCode } = await import("./lib/store");
-const { softwareRuns, saveSoftwareRun, softwareStopRequested } = await import("./lib/software/store");
+const { softwareRuns, saveSoftwareRun, softwareStopRequested, conversationContext } = await import("./lib/software/store");
 const { implementRequirements } = await import("./lib/software/agent");
 const { claudeLoggedIn } = await import("./lib/claude-login");
 await pairingCode();
@@ -55,7 +55,7 @@ try {
         run.status = "failed"; run.error = "CLAUDE_NOT_AUTHENTICATED";
         run.messages.push({ id: (run.messages.at(-1)?.id ?? 0) + 1, role: "system", at: Date.now(), text: "Autentifică-te în Claude Code, apoi pornește o nouă rulare." });
         await saveSoftwareRun(run);
-      } else await implementRequirements(run, process.cwd(), controller);
+      } else await implementRequirements(run, process.cwd(), controller, undefined, conversationContext((await softwareRuns()).filter((r) => r.createdAt < run.createdAt)));
     } catch (error) {
       run.status = controller.signal.aborted ? "cancelled" : "failed";
       run.error = error instanceof Error ? error.message.slice(0, 500) : "WORKER_FAILED";
