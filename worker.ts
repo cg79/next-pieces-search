@@ -18,7 +18,8 @@ const { removePrivateFile, addLog } = await import("./lib/store");
 const { recordSearch } = await import("./lib/search-log");
 const { runAgent } = await import("./lib/agent");
 const { searchTask } = await import("./lib/search-task");
-const { localCall } = await import("./lib/local-search");
+const { localCall, taskKey } = await import("./lib/local-search");
+const { cancellationRequested, cancelQueuedTasks } = await import("./lib/job-control");
 const { claudeLoggedIn } = await import("./lib/claude-login");
 const { getAccount, markAuthRequired } = await import("./lib/accounts");
 import type { LocalJob } from "./lib/store";
@@ -33,6 +34,10 @@ interface Assignment {
   task?: {
     pieceGuid: string;
     pieceName?: string;
+    code?: string;
+    brand?: string;
+    vin?: string;
+    pieceLabel?: string;
     siteId: string;
     terms: string[];
     serviceGuid: string;
@@ -115,6 +120,7 @@ async function tick(job: LocalJob) {
     await updateJob(job);
     return;
   }
+  if (job.local && await cancelQueuedTasks(job)) await updateJob(job);
   const assignment = await call<Assignment>(job, { action: "next" });
   if (assignment.stopped === true) {
     job.state = "finished";
@@ -161,7 +167,9 @@ async function tick(job: LocalJob) {
   job.state = "running";
   job.updatedAt = Date.now();
   delete job.error;
-  const label = `${task.pieceName || task.pieceGuid} · ${task.siteId}`;
+  const key = taskKey(task.pieceGuid, task.siteId);
+  if (job.local) (job.taskProgress ??= {})[key] = { ...job.taskProgress?.[key], status: "running", startedAt: Date.now() };
+  const label = `${task.pieceLabel || task.pieceName || task.pieceGuid} · ${task.siteId}`;
   await addLog(
     job,
     `${label}: pornesc căutarea, termeni: ${task.terms.map((t) => `„${t}”`).join(", ")}.`,
@@ -175,6 +183,19 @@ async function tick(job: LocalJob) {
     pieceGuid: task.pieceGuid,
     siteId: task.siteId,
   };
+  let operatorCancelled = false;
+  let checkingControl = false;
+  const checkControl = async () => {
+    if (!job.local || checkingControl) return;
+    checkingControl = true;
+    try {
+      if (await cancellationRequested(job.runGuid, key)) {
+        operatorCancelled = true;
+        controller.abort(new Error("OPERATOR_CANCELLED"));
+      }
+    } finally { checkingControl = false; }
+  };
+  const controlBeat = job.local ? setInterval(() => { void checkControl().catch(() => controller.abort()); }, 500) : undefined;
   let renewing = false;
   const leaseBeat = setInterval(() => {
     if (renewing) return;
@@ -214,6 +235,8 @@ async function tick(job: LocalJob) {
     const queriedTerms: string[] = [];
     let error: string | undefined;
     try {
+      await checkControl();
+      if (controller.signal.aborted) throw new Error("SEARCH_ABORTED");
       if (!account || !account.enabled || account.authRequired)
         throw new Error("AUTH_REQUIRED");
       candidates = await withHostedBrowser(
@@ -228,6 +251,7 @@ async function tick(job: LocalJob) {
           cdpUrl: process.env.PARTS_CDP_URL || undefined,
           onNotice: (message) => addLog(job, `${label}: ${message}`),
           onAuthentication: async (deadline, signal, invalid) => {
+            if (job.local && job.taskProgress?.[key]) job.taskProgress[key].status = "awaiting_auth";
             await addLog(
               job,
               `${label}: ${invalid ? "sesiunea salvată nu mai e valabilă; " : ""}se așteaptă autentificarea în browser (operator).`,
@@ -238,6 +262,7 @@ async function tick(job: LocalJob) {
           onReady: async () => {
             delete job.authentication;
             job.state = "running";
+            if (job.local && job.taskProgress?.[key]) job.taskProgress[key].status = "running";
             job.updatedAt = Date.now();
             await addLog(
               job,
@@ -251,6 +276,8 @@ async function tick(job: LocalJob) {
         async () => {
           const found = await searchTask({
             useAiAgent: job.useAiAgent === true,
+            preferredBrand: task.brand,
+            preferredCode: task.code ?? job.details?.find((d) => d.siteId === task.siteId && d.pieceName === task.pieceName)?.code,
             terms: task.terms,
             signal: controller.signal,
             queriedTerms,
@@ -261,6 +288,7 @@ async function tick(job: LocalJob) {
               siteId: task.siteId,
               supplierUrl: customSite?.url,
               terms: task.terms,
+              piece: { code: task.code ?? "", brand: task.brand ?? "", vin: task.vin ?? "" },
               model: process.env.PARTS_AGENT_MODEL || "claude-sonnet-5-5",
               signal: controller.signal,
               onStep: (message) => addLog(job, `${label}: ${message}`),
@@ -278,9 +306,9 @@ async function tick(job: LocalJob) {
         },
       );
     } catch (failure) {
-      await forgetSession(sessionScope);
+      if (!operatorCancelled) await forgetSession(sessionScope);
       const message = failure instanceof Error ? failure.message : "";
-      error = ["AUTH_CANCELLED", "AUTH_TIMEOUT", "AUTH_REQUIRED"].includes(
+      error = operatorCancelled ? "CANCELLED" : ["AUTH_CANCELLED", "AUTH_TIMEOUT", "AUTH_REQUIRED"].includes(
         message,
       )
         ? message
@@ -321,6 +349,7 @@ async function tick(job: LocalJob) {
   } finally {
     clearTimeout(timeout);
     clearInterval(leaseBeat);
+    clearInterval(controlBeat);
     active = undefined;
   }
 }

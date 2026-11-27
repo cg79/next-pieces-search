@@ -12,23 +12,13 @@ import DeleteSearchButton from "./delete-search-button";
 import LocalSearchForm from "./local-search-form";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
+import JobQuote from "./job-quote";
+import JobProgress from "./job-progress";
+import WorkshopPreferences from "./workshop-preferences";
+import SoftwareRequirements from "./software-requirements";
+import { jobViews, matchesHistory } from "../lib/job-view";
+import { pieceLabel, taskKey } from "../lib/local-search";
 export const dynamic = "force-dynamic";
-// FullSD sends one row per piece and supplier; show each piece once with its suppliers.
-const pieceGroups = (job: LocalJob) => {
-  const groups = new Map<
-    string,
-    NonNullable<LocalJob["details"]>[number] & {
-      rows: NonNullable<LocalJob["details"]>;
-    }
-  >();
-  for (const d of job.details ?? []) {
-    const key = JSON.stringify([d.pieceName, d.code, d.brand, d.vin]);
-    const group = groups.get(key) ?? { ...d, rows: [] };
-    group.rows.push(d);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-};
 const stateLabel = (job: LocalJob) =>
   job.state === "finished"
     ? "Finalizată sau anulată"
@@ -42,7 +32,7 @@ const stateLabel = (job: LocalJob) =>
             ? "Așteaptă apăsarea „Caută”"
             : "În așteptare";
 const money = (value: unknown, currency: unknown, vat: unknown) =>
-  typeof value === "number"
+  typeof value === "number" && Number.isFinite(value) && value > 0
     ? `${value} ${String(currency ?? "")}${vat === 1 ? " cu TVA" : vat === 0 ? " fără TVA" : ""}`
     : "—";
 function Searches({ searches }: { searches: LoggedSearch[] }) {
@@ -111,9 +101,13 @@ function Searches({ searches }: { searches: LoggedSearch[] }) {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; q?: string }>;
 }) {
-  const tab = (await searchParams).tab;
+  const params = await searchParams;
+  const tab = params.tab;
+  const query = typeof params.q === "string" ? params.q.slice(0, 200) : "";
+  const preferencesTab = tab === "preferences";
+  const softwareTab = tab === "software";
   const accountsTab = tab === "accounts";
   const claudeTab = tab === "claude";
   const pairingTab = tab === "pairing";
@@ -124,6 +118,8 @@ export default async function Page({
     accountViews(),
     claudeLoggedIn(),
   ]);
+  const visibleQueue = queue.filter((job) => matchesHistory(job, query)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
+  const views = new Map(visibleQueue.map((job) => [job.runGuid, jobViews(job, searchesFor(job.runGuid), accounts)]));
   // Suppliers FullSD did not plan for this run are shown disabled: ticking them would search nothing.
   const siteOptions = (job: LocalJob) =>
     accounts.map((account) => {
@@ -172,7 +168,7 @@ export default async function Page({
       <nav className="tabs">
         <Link
           href="/"
-          className={accountsTab || claudeTab || pairingTab ? "" : "active"}
+          className={accountsTab || claudeTab || pairingTab || preferencesTab || softwareTab ? "" : "active"}
         >
           Căutări
         </Link>
@@ -185,8 +181,10 @@ export default async function Page({
         <Link href="/?tab=claude" className={claudeTab ? "active" : ""}>
           Agent Claude
         </Link>
+        <Link href="/?tab=preferences" className={preferencesTab ? "active" : ""}>Preferințe service</Link>
+        <Link href="/?tab=software" className={softwareTab ? "active" : ""}>Cerințe soft</Link>
       </nav>
-      {pairingTab ? (
+      {softwareTab ? <SoftwareRequirements code={code} claudeReady={loggedIn} /> : preferencesTab ? <WorkshopPreferences suppliers={accounts} /> : pairingTab ? (
         <section className="card">
           <h2>Asociază acest calculator</h2>
           <p>
@@ -255,14 +253,12 @@ export default async function Page({
               <h2>Căutări locale</h2>
               <span>{active.length} active</span>
             </div>
-            {queue.length === 0 ? (
-              <p>Nu ai primit încă nicio căutare.</p>
+            <form action="/" method="get" className="history-search"><label>Caută în istoric după piesă, cod, VIN, vehicul sau lucrare<input name="q" defaultValue={query} maxLength={200} placeholder="Cod, VIN sau număr lucrare" /></label><button type="submit">Filtrează istoricul</button>{query && <Link href="/">Resetează</Link>}</form>
+            {visibleQueue.length === 0 ? (
+              <p>Nu există căutări pentru criteriile selectate.</p>
             ) : (
               <ul>
-                {queue
-                  .sort((a, b) => b.updatedAt - a.updatedAt)
-                  .slice(0, 20)
-                  .map((job) => (
+                {visibleQueue.map((job) => (
                     <li key={job.runGuid}>
                       <div className="row">
                         <strong>{stateLabel(job)}</strong>
@@ -270,26 +266,26 @@ export default async function Page({
                           {new Date(job.updatedAt).toLocaleString("ro-RO")}
                         </time>
                       </div>
-                      <code>{job.runGuid}</code>
+                      {job.local && <JobProgress runGuid={job.runGuid} code={code} progress={job.taskProgress ?? {}} idle={job.state === "finished"} tasks={(job.details ?? []).flatMap((d) => d.pieceGuid ? [{ key: taskKey(d.pieceGuid, d.siteId), pieceGuid: d.pieceGuid, siteId: d.siteId, label: `${pieceLabel(d)} · ${accounts.find((a) => a.siteId === d.siteId)?.name ?? d.siteId}` }] : [])} />}
+                      {(job.vehicleLabel || job.workOrder) && <p>{job.vehicleLabel}{job.workOrder && ` · Lucrare: ${job.workOrder}`}</p>}
                       {job.details?.length ? (
                         <div className="details">
-                          {pieceGroups(job).map((group) => (
+                          {(views.get(job.runGuid) ?? []).map(({ piece: group, rows, searches: pieceSearches, offers }) => (
                             <PieceCard
-                              key={`${group.pieceName}|${group.code}|${group.brand}|${group.vin}`}
+                              key={group.pieceGuid ?? `${group.pieceName}|${group.code}|${group.brand}|${group.vin}`}
+                              pieceGuid={group.pieceGuid}
+                              offers={offers}
                               piece={{
                                 pieceName: group.pieceName,
                                 code: group.code,
                                 brand: group.brand,
                                 vin: group.vin,
                               }}
-                              suppliers={group.rows.map((d) => {
-                                const prefix = `${d.pieceName} · ${d.siteId}: `;
+                              suppliers={rows.map((d) => {
+                                const prefix = `${d.pieceGuid ? pieceLabel(d) : d.pieceName} · ${d.siteId}: `;
                                 // Searches without offers stay in the log, not in the results.
-                                const searches = searchesFor(
-                                  job.runGuid,
-                                ).filter(
+                                const searches = pieceSearches.filter(
                                   (s) =>
-                                    s.piece_name === d.pieceName &&
                                     s.site_id === d.siteId &&
                                     (s.result_count > 0 || s.error),
                                 );
@@ -325,6 +321,7 @@ export default async function Page({
                           ))}
                         </div>
                       ) : null}
+                      <JobQuote runGuid={job.runGuid} offers={(views.get(job.runGuid) ?? []).flatMap((group) => group.offers)} />
                       {job.started === false && job.state === "queued" && (
                         <StartButton
                           runGuid={job.runGuid}

@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { newLocalJob } from "../lib/local-search";
-test("'Caută din nou' on a local search recomputes terms: piece first, then code", async () => {
+test("'Caută din nou' on a local search recomputes terms: exact code first, then name", async () => {
   process.env.PARTS_LOCAL_DATA_DIR = await mkdtemp(
     path.join(tmpdir(), "parts-local-"),
   );
@@ -14,10 +14,10 @@ test("'Caută din nou' on a local search recomputes terms: piece first, then cod
     { pieceName: "Conducte frana", code: "88.35.001", brand: "", vin: "" },
     ["eoriginal"],
   );
-  // A search saved by an older version: code first.
+  // A search saved by an older version: name first.
   job.details = job.details!.map((d) => ({
     ...d,
-    terms: ["88.35.001", "Conducte frana 88.35.001"],
+    terms: ["Conducte frana", "88.35.001"],
   }));
   job.state = "finished";
   job.pending = [];
@@ -36,6 +36,6 @@ test("'Caută din nou' on a local search recomputes terms: piece first, then cod
   );
   assert.equal(res.status, 200);
   const saved = (await store.jobs())[0]!;
-  assert.deepEqual(saved.pending![0]!.terms, ["Conducte frana", "88.35.001"]);
-  assert.deepEqual(saved.details![0]!.terms, ["Conducte frana", "88.35.001"]);
+  assert.deepEqual(saved.pending![0]!.terms, ["88.35.001", "Conducte frana"]);
+  assert.deepEqual(saved.details![0]!.terms, ["88.35.001", "Conducte frana"]);
 });

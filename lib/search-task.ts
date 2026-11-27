@@ -1,4 +1,5 @@
 import type { IPartSearchResult } from "../src/server/parts-scraper/facade";
+import { matchOffer, normalizeCode } from "./offers";
 import { classifySearchError } from "../src/server/parts-scraper/search-result";
 
 interface SearchOutcome {
@@ -10,6 +11,8 @@ interface SearchOutcome {
 }
 interface SearchOptions {
   useAiAgent: boolean;
+  preferredCode?: string;
+  preferredBrand?: string;
   terms: string[];
   signal: AbortSignal;
   queriedTerms: string[];
@@ -25,6 +28,11 @@ export async function searchTask(options: SearchOptions): Promise<IPartSearchRes
   const { signal, terms, record, log } = options;
   const checkAborted = () => {
     if (signal.aborted) throw new Error("SEARCH_ABORTED");
+  };
+  const prioritized = (results: IPartSearchResult[]) => {
+    const rank = { exact: 0, other_brand: 1, review: 2 };
+    const request = { code: options.preferredCode ?? "", brand: options.preferredBrand ?? "" };
+    return [...results].sort((a, b) => rank[matchOffer(request, a)] - rank[matchOffer(request, b)]);
   };
   checkAborted();
   if (options.useAiAgent) {
@@ -42,7 +50,7 @@ export async function searchTask(options: SearchOptions): Promise<IPartSearchRes
       checkAborted();
       record({ term, startedAt, durationMs: Date.now() - startedAt, results });
       await log(`agentul a găsit ${results.length} rezultate în ${Date.now() - startedAt} ms.`);
-      return results;
+      return prioritized(results);
     } catch (failure) {
       const error = failure instanceof Error ? failure.message : "eroare necunoscută";
       record({ term, startedAt, durationMs: Date.now() - startedAt, results: [], error });
@@ -52,6 +60,7 @@ export async function searchTask(options: SearchOptions): Promise<IPartSearchRes
   }
 
   let scraperFailure: unknown;
+  const fallback: IPartSearchResult[] = [];
   for (const term of terms) {
     checkAborted();
     options.queriedTerms.push(term);
@@ -64,15 +73,19 @@ export async function searchTask(options: SearchOptions): Promise<IPartSearchRes
       const error = failure instanceof Error ? failure.message : "eroare necunoscută";
       record({ term, startedAt, durationMs: Date.now() - startedAt, results: [], error });
       await log(`termenul „${term}” a eșuat după ${Date.now() - startedAt} ms: ${error}.`, "error");
-      if (signal.aborted || classifySearchError(failure) === "AUTH_REQUIRED") throw failure;
+      if (signal.aborted || (failure instanceof Error && failure.message === "AUTH_REQUIRED") || classifySearchError(failure) === "AUTH_REQUIRED") throw failure;
       scraperFailure = failure;
       continue;
     }
     record({ term, startedAt, durationMs: Date.now() - startedAt, results });
     await log(`termenul „${term}” → ${results.length} rezultate în ${Date.now() - startedAt} ms${results.length ? `; păstrez primele ${Math.min(results.length, 10)}` : "; încerc următorul termen"}.`);
-    if (results.length) return results;
+    if (results.length) {
+      fallback.push(...results);
+      if (!options.preferredCode || results.some((r) => normalizeCode(r.code) === normalizeCode(options.preferredCode!))) return prioritized(results);
+    }
   }
   checkAborted();
+  if (fallback.length) return prioritized(fallback);
   if (scraperFailure !== undefined) throw scraperFailure;
   return [];
 }

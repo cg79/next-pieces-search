@@ -7,9 +7,10 @@ import {
   updateJob,
 } from "../../../lib/store";
 import { clearPieceSearches, clearSearches } from "../../../lib/search-log";
-import { localTasks, localTerms } from "../../../lib/local-search";
+import { localTasks, localTerms, prepareLocalTasks, taskKey, pieceLabel } from "../../../lib/local-search";
 import { supplierSites } from "../../../lib/accounts";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
+import { requestCancellation, resetCancellation } from "../../../lib/job-control";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
   const headers = { "Cache-Control": "no-store" };
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
       runGuid?: string;
       action?: string;
       pieceName?: string;
+      pieceGuid?: string;
       siteId?: string;
       sites?: unknown;
       useAiAgent?: unknown;
@@ -45,9 +47,11 @@ export async function POST(request: Request) {
       if (typeof body.pieceName !== "string" || typeof body.siteId !== "string")
         throw new Error("INVALID_REQUEST");
       // Clears one piece's log lines (they start with "<piece> · <site>: ") and its results.
-      const prefix = `${body.pieceName} · ${body.siteId}: `;
+      const detail = body.pieceGuid ? job.details?.find((d) => d.pieceGuid === body.pieceGuid && d.siteId === body.siteId) : undefined;
+      if (body.pieceGuid && !detail) throw new Error("INVALID_REQUEST");
+      const prefix = `${detail ? pieceLabel(detail) : body.pieceName} · ${body.siteId}: `;
       job.log = job.log?.filter((e) => !e.message.startsWith(prefix));
-      clearPieceSearches(job.runGuid, body.pieceName, body.siteId);
+      clearPieceSearches(job.runGuid, body.pieceName, body.siteId, body.pieceGuid);
       await updateJob(job);
       return Response.json({ cleared: true }, { headers });
     }
@@ -61,6 +65,32 @@ export async function POST(request: Request) {
       clearSearches(job.runGuid);
       await removeJob(job.runGuid);
       return Response.json({ deleted: true }, { headers });
+    }
+    if (body.action === "cancelRun" || body.action === "cancelTask") {
+      if (!job.local || ["finished", "blocked"].includes(job.state))
+        return Response.json({ error: "BUSY" }, { status: 409, headers });
+      let key: string | undefined;
+      if (body.action === "cancelTask") {
+        if (typeof body.pieceGuid !== "string" || typeof body.siteId !== "string") throw new Error("INVALID_REQUEST");
+        key = taskKey(body.pieceGuid, body.siteId);
+        if (!job.pending?.some((t) => taskKey(t.pieceGuid, t.siteId) === key)) throw new Error("INVALID_REQUEST");
+      }
+      await requestCancellation(job.runGuid, key);
+      return Response.json({ stopping: true }, { headers });
+    }
+    if (body.action === "retryTask" || body.action === "retryFailed") {
+      if (!job.local || job.state !== "finished") return Response.json({ error: "BUSY" }, { status: 409, headers });
+      const tasks = localTasks(job.details ?? [], job.sites ?? []);
+      const chosen = tasks.filter((t) => body.action === "retryTask"
+        ? t.pieceGuid === body.pieceGuid && t.siteId === body.siteId
+        : ["failed", "cancelled"].includes(job.taskProgress?.[taskKey(t.pieceGuid, t.siteId)]?.status ?? ""));
+      if (!chosen.length) return Response.json({ error: "NOTHING_TO_RETRY" }, { status: 409, headers });
+      const available = await supplierSites();
+      if (chosen.some((t) => !available.some((s) => s.id === t.siteId))) throw new Error("INVALID_REQUEST");
+      await resetCancellation(job.runGuid, chosen.map((t) => taskKey(t.pieceGuid, t.siteId)));
+      prepareLocalTasks(job, chosen);
+      await addLog(job, `Reiau ${chosen.length} verificări selectate de operator.`);
+      return Response.json({ started: true }, { headers });
     }
     const suppliers = await supplierSites();
     const known = suppliers.map((site) => site.id);
@@ -84,9 +114,11 @@ export async function POST(request: Request) {
     if (job.state === "finished" && job.local) {
       // Recompute terms so a search saved before a term-order change picks up the current order.
       job.details = job.details?.map((d) => ({ ...d, terms: localTerms(d) }));
-      job.pending = localTasks(job.details ?? [], body.sites as string[]);
-      job.state = "queued";
-      delete job.error;
+      await resetCancellation(job.runGuid);
+      job.taskProgress = {};
+      for (const detail of job.details ?? []) if (detail.pieceGuid) (job.resultSince ??= {})[taskKey(detail.pieceGuid, detail.siteId)] = Date.now();
+      prepareLocalTasks(job, localTasks(job.details ?? [], body.sites as string[]));
+      job.searchStartedAt = Date.now();
       await addLog(job, "Căutare repornită de operator.");
     } else if (job.state === "finished") {
       // Search again: ask FullSD to reopen the finished run, then queue it locally.

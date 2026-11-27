@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import ModalDlg from "./modal-dlg";
 import ClearLogButton from "./clear-log-button";
+import OffersComparison from "./offers-comparison";
+import type { Offer } from "../lib/offers";
 import Tabs, { Tab } from "./tabs";
 interface Entry {
   at: number;
@@ -32,6 +34,8 @@ const FIELDS = [
 // One piece: its details once, then one tab per supplier with "Rezultate" and "Jurnal".
 export default function PieceCard({
   piece,
+  pieceGuid,
+  offers,
   suppliers,
   runGuid,
   code,
@@ -39,6 +43,8 @@ export default function PieceCard({
   editable,
 }: {
   piece: Piece;
+  pieceGuid?: string;
+  offers: Offer[];
   suppliers: Supplier[];
   runGuid: string;
   code: string;
@@ -61,7 +67,7 @@ export default function PieceCard({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ runGuid, ...draft }),
+        body: JSON.stringify({ runGuid, pieceGuid, ...draft }),
       });
       if (!response.ok) throw new Error();
       router.refresh();
@@ -95,8 +101,10 @@ export default function PieceCard({
           </button>
         </div>
       )}
+      <OffersComparison runGuid={runGuid} offers={offers} />
+      <details className="supplier-details"><summary>Jurnale și rezultate pe furnizor</summary>
       <Tabs
-        idPrefix={`${runGuid}-${piece.code}-suppliers`}
+        idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-suppliers`}
         tabIndex={Math.min(supplierTab, suppliers.length - 1)}
         tabIndexChanged={setSupplierTab}
       >
@@ -104,7 +112,7 @@ export default function PieceCard({
           <Tab key={s.siteId} title={s.name}>
             <p className="note">Termeni: {s.terms.join(", ")}</p>
             <Tabs
-              idPrefix={`${runGuid}-${s.siteId}`}
+              idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-${s.siteId}`}
               tabIndex={inner[s.siteId] ?? 0}
               tabIndexChanged={(i) => setInner({ ...inner, [s.siteId]: i })}
             >
@@ -131,6 +139,7 @@ export default function PieceCard({
                       <ClearLogButton
                         runGuid={runGuid}
                         pieceName={piece.pieceName}
+                        pieceGuid={pieceGuid}
                         siteId={s.siteId}
                         code={code}
                         disabled={busy}
@@ -143,6 +152,7 @@ export default function PieceCard({
           </Tab>
         ))}
       </Tabs>
+      </details>
       <ModalDlg
         title={`Editează: ${piece.pieceName || piece.code}`}
         isOpen={editing}

@@ -21,12 +21,9 @@ export default function LocalSearchForm({
   agentReady: boolean;
 }) {
   const router = useRouter();
-  const [piece, setPiece] = useState({
-    pieceName: "",
-    code: "",
-    brand: "",
-    vin: "",
-  });
+  const emptyPiece = { pieceName: "", code: "", brand: "" };
+  const [pieces, setPieces] = useState([{ ...emptyPiece, id: "first-piece" }]);
+  const [context, setContext] = useState({ vin: "", vehicleLabel: "", workOrder: "" });
   const [selected, setSelected] = useState(
     sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
   );
@@ -35,8 +32,14 @@ export default function LocalSearchForm({
   const [error, setError] = useState("");
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError("");
+    const invalid = pieces.find((p) => !p.pieceName.trim() && !p.code.trim());
+    if (invalid) {
+      setError("Completează denumirea sau codul pentru fiecare piesă.");
+      document.getElementById(`piece-name-${invalid.id}`)?.focus();
+      return;
+    }
+    setBusy(true);
     try {
       const response = await fetch("/api/local-search", {
         method: "POST",
@@ -45,7 +48,7 @@ export default function LocalSearchForm({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ ...piece, sites: selected, useAiAgent }),
+        body: JSON.stringify({ ...context, pieces: pieces.map(({ id: _id, ...piece }) => piece), sites: selected, useAiAgent }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { error?: string };
@@ -55,7 +58,7 @@ export default function LocalSearchForm({
         }
         throw new Error();
       }
-      setPiece({ pieceName: "", code: "", brand: "", vin: "" });
+      setPieces([{ ...emptyPiece, id: crypto.randomUUID() }]);
       router.refresh();
     } catch {
       setError("Nu am putut porni căutarea. Verifică datele introduse.");
@@ -66,24 +69,16 @@ export default function LocalSearchForm({
   return (
     <form onSubmit={(e) => void submit(e)} className="account-form">
       <div className="piece-fields">
-        {(
-          [
-            ["pieceName", "Piesă"],
-            ["code", "Cod"],
-            ["brand", "Marcă"],
-            ["vin", "VIN"],
-          ] as const
-        ).map(([key, label]) => (
-          <label key={key}>
-            {label}
-            <input
-              maxLength={200}
-              value={piece[key]}
-              onChange={(e) => setPiece({ ...piece, [key]: e.target.value })}
-            />
-          </label>
-        ))}
+        {([["vin", "VIN"], ["vehicleLabel", "Vehicul"], ["workOrder", "Lucrare / număr comandă"]] as const).map(([key, label]) => <label key={key}>{label}<input maxLength={200} value={context[key]} onChange={(e) => setContext({ ...context, [key]: e.target.value })} /></label>)}
       </div>
+      <p className="note">O singură căutare pentru lista lucrării, până la 20 de piese. VIN-ul este context; compatibilitatea se verifică separat.</p>
+      {pieces.map((piece, index) => <fieldset className="piece-row" key={piece.id} disabled={busy}>
+        <legend>Piesa {index + 1}</legend><div className="piece-fields">
+          {([["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const).map(([key, label]) => <label key={key}>{label} {index + 1}<input id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value } : row))} /></label>)}
+        </div>
+        {pieces.length > 1 && <button type="button" className="secondary" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>Elimină piesa {index + 1}</button>}
+      </fieldset>)}
+      <button type="button" className="secondary" disabled={busy || pieces.length >= 20} onClick={() => setPieces((rows) => [...rows, { ...emptyPiece, id: crypto.randomUUID() }])}>Adaugă piesă</button>
       <div className="start-row">
         <div className="search-controls">
           <button
@@ -92,12 +87,11 @@ export default function LocalSearchForm({
               busy ||
               !ready ||
               (useAiAgent && !agentReady) ||
-              !(piece.pieceName.trim() || piece.code.trim()) ||
               selected.length === 0 || sites.some((site) => site.aiOnly && selected.includes(site.id) && !useAiAgent)
             }
             title={ready ? undefined : "Worker-ul local este oprit"}
           >
-            Caută
+            {pieces.length > 1 ? `Caută ${pieces.length} piese` : "Caută"}
           </button>
           <AgentToggle checked={useAiAgent} available={agentReady} busy={busy} onChange={(enabled) => {
             setUseAiAgent(enabled);

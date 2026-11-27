@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { editLocalJob, newLocalJob } from "../../../lib/local-search";
+import { editLocalJob, newLocalJob, parseLocalPieces } from "../../../lib/local-search";
 import { renamePiece } from "../../../lib/search-log";
 import { supplierSites } from "../../../lib/accounts";
 import { enqueue, jobs, pairingCode, updateJob } from "../../../lib/store";
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
         { error: "NOT_AUTHORIZED" },
         { status: 403, headers },
       );
-    const body = (await readBoundedJson(request, 4096)) as Record<
+    const body = (await readBoundedJson(request, 32768)) as Record<
       string,
       unknown
     >;
@@ -31,20 +31,15 @@ export async function POST(request: Request) {
         throw new Error("INVALID_REQUEST");
       return value.trim();
     };
-    const piece = {
-      pieceName: field("pieceName"),
-      code: field("code"),
-      brand: field("brand"),
-      vin: field("vin"),
-    };
-    if (!piece.pieceName && !piece.code) throw new Error("INVALID_REQUEST");
+    const pieces = parseLocalPieces(body);
+    const piece = pieces[0]!;
     if (typeof body.runGuid === "string") {
       // Edit: only idle local searches (the worker owns running ones).
       const job = (await jobs()).find((j) => j.runGuid === body.runGuid);
       if (!job?.local || !["finished", "blocked"].includes(job.state))
         return Response.json({ error: "BUSY" }, { status: 409, headers });
-      const oldName = editLocalJob(job, piece);
-      renamePiece(job.runGuid, oldName, piece.pieceName);
+      const oldName = editLocalJob(job, piece, typeof body.pieceGuid === "string" ? body.pieceGuid : undefined);
+      renamePiece(job.runGuid, oldName, piece.pieceName, typeof body.pieceGuid === "string" ? body.pieceGuid : undefined);
       await updateJob(job);
       return Response.json({ saved: true }, { headers });
     }
@@ -60,7 +55,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "AI_REQUIRED" }, { status: 400, headers });
     if (body.useAiAgent !== undefined && typeof body.useAiAgent !== "boolean")
       throw new Error("INVALID_REQUEST");
-    await enqueue(newLocalJob(piece, body.sites as string[], body.useAiAgent === true));
+    await enqueue(newLocalJob(pieces, body.sites as string[], body.useAiAgent === true, { vehicleLabel: field("vehicleLabel"), workOrder: field("workOrder") }));
     return Response.json({ started: true }, { headers });
   } catch {
     return Response.json(

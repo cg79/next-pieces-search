@@ -38,6 +38,7 @@ export interface AgentOptions {
   siteId: string;
   supplierUrl?: string;
   terms: string[];
+  piece?: { code: string; brand: string; vin: string };
   model: string;
   signal: AbortSignal;
   onStep: (message: string) => Promise<void>;
@@ -259,7 +260,7 @@ export async function runAgent(
   const { ANTHROPIC_API_KEY: _key, ...env } = process.env;
   try {
     for await (const message of query({
-      prompt: `Supplier: ${siteId}. Catalogue address: ${options.supplierUrl ?? PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. Search the catalogue yourself by navigating the page and report what it shows.`,
+      prompt: `Supplier: ${siteId}. Catalogue address: ${options.supplierUrl ?? PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. Requested part context: ${JSON.stringify(options.piece ?? {})}. Prefer the exact requested code and brand. VIN is context, not verified fitment. Search the catalogue yourself by navigating the page and report what it shows.`,
       options: {
         systemPrompt: SYSTEM,
         model: options.model,

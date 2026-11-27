@@ -33,6 +33,12 @@ export interface LocalJob {
     message: string;
   };
   updatedAt: number;
+  createdAt?: number;
+  searchStartedAt?: number;
+  vehicleLabel?: string;
+  workOrder?: string;
+  taskProgress?: Record<string, { status: "pending" | "running" | "awaiting_auth" | "done" | "failed" | "cancelled"; startedAt?: number; finishedAt?: number; error?: string }>;
+  resultSince?: Record<string, number>;
   /** Search runs only after the operator presses "Caută". */
   started?: boolean;
   /** Started from this app (no FullSD): tasks come from `pending`, results stay local. */
@@ -41,6 +47,10 @@ export interface LocalJob {
   useAiAgent?: boolean;
   pending?: {
     pieceGuid: string;
+    code?: string;
+    brand?: string;
+    vin?: string;
+    pieceLabel?: string;
     pieceName: string;
     siteId: string;
     terms: string[];
@@ -50,6 +60,7 @@ export interface LocalJob {
   /** Suppliers the operator ticked for this run; other suppliers' tasks are skipped. Unset = all. */
   sites?: string[];
   details?: {
+    pieceGuid?: string;
     pieceName: string;
     siteId: string;
     code: string;
@@ -167,7 +178,7 @@ async function decryptValue<T>(encrypted: Buffer, scope: string): Promise<T> {
   ) as T;
 }
 function privatePath(name: string) {
-  if (!/^(accounts|[a-f0-9.-]+\.(session|auth))$/.test(name))
+  if (!/^(accounts|software-requirements|[a-f0-9.-]+\.(session|auth|control|software|software-stop|software-backup))$/.test(name))
     throw new Error("INVALID_REQUEST");
   return path.join(dataDir, name);
 }

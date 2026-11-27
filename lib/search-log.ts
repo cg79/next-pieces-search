@@ -105,6 +105,7 @@ export function recordSearch(record: SearchRecord) {
 export interface LoggedSearch {
   id: number;
   piece_name: string | null;
+  piece_guid: string;
   site_id: string;
   term: string;
   started_at: number;
@@ -142,16 +143,17 @@ export const clearPieceSearches = (
   runGuid: string,
   pieceName: string,
   siteId: string,
+  pieceGuid?: string,
 ) =>
-  deleteWhere(
+  pieceGuid ? deleteWhere("run_guid = ? AND piece_guid = ? AND site_id = ?", runGuid, pieceGuid, siteId) : deleteWhere(
     "run_guid = ? AND piece_name IS ? AND site_id = ?",
     runGuid,
     pieceName,
     siteId,
   );
-export const renamePiece = (runGuid: string, from: string, to: string) =>
+export const renamePiece = (runGuid: string, from: string, to: string, pieceGuid?: string) =>
   db()
     .prepare(
-      "UPDATE searches SET piece_name = ? WHERE run_guid = ? AND piece_name IS ?",
+      `UPDATE searches SET piece_name = ? WHERE run_guid = ? AND ${pieceGuid ? "piece_guid = ?" : "piece_name IS ?"}`,
     )
-    .run(to, runGuid, from);
+    .run(to, runGuid, pieceGuid ?? from);

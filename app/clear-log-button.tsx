@@ -4,12 +4,14 @@ import { useRouter } from "next/navigation";
 export default function ClearLogButton({
   runGuid,
   pieceName,
+  pieceGuid,
   siteId,
   code,
   disabled,
 }: {
   runGuid: string;
   pieceName: string;
+  pieceGuid?: string;
   siteId: string;
   code: string;
   disabled: boolean;
@@ -36,6 +38,7 @@ export default function ClearLogButton({
               runGuid,
               action: "clearLog",
               pieceName,
+              pieceGuid,
               siteId,
             }),
           });

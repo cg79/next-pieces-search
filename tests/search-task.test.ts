@@ -79,3 +79,24 @@ test("authentication errors stop term retries and cancellation never starts an a
   await assert.rejects(searchTask(options), /SEARCH_ABORTED/);
   assert.equal(records.length, 1);
 });
+
+test("unrelated results do not stop the search before an exact code is found", async () => {
+  const { options, records } = fixture();
+  options.preferredCode = "W-712";
+  options.scrape = async (term) => [{ ...offer, code: term === "W712" ? "W 712" : "OTHER" }];
+  const found = await searchTask(options);
+  assert.equal(records.length, 2);
+  assert.equal(found[0]!.code, "W 712");
+});
+
+test("exact requested brand is prioritised before truncation and explicit auth failures are not retried", async () => {
+  const { options } = fixture();
+  options.preferredCode = "W712"; options.preferredBrand = "MANN";
+  options.scrape = async () => [{ ...offer, brand: "OTHER" }, { ...offer, code: "OTHER" }, offer];
+  const results = await searchTask(options);
+  assert.equal(results[0]!.brand, "MANN"); assert.equal(results[0]!.code, "W712");
+  let attempts = 0;
+  options.scrape = async () => { attempts++; throw new Error("AUTH_REQUIRED"); };
+  await assert.rejects(searchTask(options), /AUTH_REQUIRED/);
+  assert.equal(attempts, 1);
+});

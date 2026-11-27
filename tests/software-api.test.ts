@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import path from "node:path";
+import { tmpdir } from "node:os";
+import type { query } from "@anthropic-ai/claude-agent-sdk";
+test("software requirements enforce local authentication, draft versions, exclusive runs and live message updates", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "parts-software-api-"));
+  process.env.PARTS_LOCAL_DATA_DIR = directory;
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = await import("../lib/store");
+  const software = await import("../lib/software/store");
+  const route = await import("../app/api/software/route");
+  const events = await import("../app/api/software/events/route");
+  const { implementRequirements } = await import("../lib/software/agent");
+  const document = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Adaugă filtrul solicitat." }] }] };
+  const request = async (body: unknown, authorised = true, origin = "http://127.0.0.1:3050") => new Request("http://127.0.0.1:3050/api/software", { method: "POST", headers: { host: "127.0.0.1:3050", origin, "content-type": "application/json", "x-parts-local-code": authorised ? await store.pairingCode() : "0".repeat(64) }, body: JSON.stringify(body) });
+  assert.equal((await route.POST(await request({ action: "save", document, version: 0 }, false))).status, 403);
+  assert.equal((await route.POST(await request({ action: "load" }, true, "https://evil.test"))).status, 403);
+  assert.equal((await route.POST(await request({ action: "save", document, version: 0 }))).status, 200);
+  const conflict = await route.POST(await request({ action: "save", document, version: 0 }));
+  assert.equal(conflict.status, 409); assert.equal((await conflict.json()).error, "DRAFT_CONFLICT");
+  assert.ok(!(await readFile(path.join(directory, "software-requirements"))).includes("Adaugă filtrul"));
+  const unavailable = await route.POST(await request({ action: "start", document, version: 1 }));
+  assert.equal(unavailable.status, 503);
+  assert.equal((await software.softwareDraft()).version, 1);
+  const starts = await Promise.allSettled([software.softwareMutation(() => software.queueSoftwareRun("Prima cerință")), software.softwareMutation(() => software.queueSoftwareRun("A doua cerință"))]);
+  assert.equal(starts.filter((result) => result.status === "fulfilled").length, 1);
+  const run = (await software.softwareRuns())[0]!;
+  assert.equal((await events.POST(await request({}, false))).status, 403);
+  const response = await events.POST(await request({}));
+  const reader = response.body!.getReader();
+  try {
+    const initial = new TextDecoder().decode((await reader.read()).value);
+    assert.match(initial, /Prima cerință/);
+    const ask = (async function* (input: Parameters<typeof query>[0]) {
+      assert.deepEqual(input.options?.tools, []);
+      assert.deepEqual(input.options?.settingSources, []);
+      assert.ok(input.options?.allowedTools?.every((name) => name.startsWith("mcp__project__")));
+      yield { type: "assistant", message: { content: [{ type: "text", text: "Am analizat cerința de implementare." }] } };
+      yield { type: "result", subtype: "success", result: "Am analizat cerința de implementare." };
+    }) as unknown as typeof query;
+    await implementRequirements(run, process.cwd(), new AbortController(), ask);
+    const next = new TextDecoder().decode((await reader.read()).value);
+    assert.match(next, /Am analizat cerința/);
+    const saved = (await software.softwareRuns())[0]!;
+    assert.equal(saved.status, "succeeded");
+    assert.equal(saved.messages.filter((m) => m.text === "Am analizat cerința de implementare.").length, 1);
+    const second = await software.queueSoftwareRun("Cerință de oprit");
+    assert.equal((await route.POST(await request({ action: "cancel", id: second.id }))).status, 200);
+    assert.equal(await software.softwareStopRequested(second.id), true);
+    const stopped = new AbortController(); stopped.abort();
+    await implementRequirements(second, process.cwd(), stopped, ask);
+    assert.equal((await software.softwareRuns()).find((r) => r.id === second.id)!.status, "cancelled");
+  } finally { await reader.cancel(); }
+});
