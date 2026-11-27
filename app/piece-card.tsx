@@ -122,8 +122,7 @@ export default function PieceCard({
           <OffersComparison runGuid={runGuid} offers={offers} />
           <JobQuote runGuid={runGuid} offers={offers} />
         </Collapse>
-        <details className="supplier-details">
-          <summary>Jurnale și rezultate pe furnizor</summary>
+        <Collapse title="Jurnale și rezultate pe furnizor">
           <Tabs
             idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-suppliers`}
             tabIndex={Math.min(supplierTab, suppliers.length - 1)}
@@ -175,7 +174,7 @@ export default function PieceCard({
               </Tab>
             ))}
           </Tabs>
-        </details>
+        </Collapse>
         {actions}
         {remove}
         <ModalDlg

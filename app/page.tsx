@@ -314,7 +314,7 @@ export default async function Page({
             {visibleQueue.length === 0 ? (
               <p>Nu există căutări pentru criteriile selectate.</p>
             ) : (
-              <ul>
+              <ul className="jobs">
                 {visibleQueue.map((job) => (
                   <li key={job.runGuid}>
                     {!job.details?.length && (
