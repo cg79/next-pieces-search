@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/stop-workers.mjs",
+    "prestart": "node scripts/stop-workers.mjs",
     "dev": "concurrently --kill-others \"next dev --webpack --hostname 127.0.0.1 --port 3050\" \"tsx --tsconfig tsconfig.json worker.ts\" \"tsx --tsconfig tsconfig.json software-worker.ts\"",
     "build": "next build --webpack",
     "start": "concurrently --kill-others \"next start --hostname 127.0.0.1 --port 3050\" \"tsx --tsconfig tsconfig.json worker.ts\" \"tsx --tsconfig tsconfig.json software-worker.ts\"",
