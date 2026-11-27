@@ -4,6 +4,8 @@ import {
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { IPartSearchResult } from "../src/server/parts-scraper/facade";
 import { isAllowedSupplierUrl } from "../src/server/parts-scraper/hosted/browser-scope";
@@ -26,6 +28,15 @@ Rules:
 - Use only the provided tools. Never place orders, add to cart, delete, change settings or enter credentials.
 - Stay on the supplier site. If nothing relevant is found after a reasonable effort, call finish with an empty list.
 - Report only what you actually read on the page; never invent prices, stock or codes.`;
+// Skills (skills/*.md) are edited by the service; read on every run so edits apply at once.
+function skills() {
+  const dir = path.join(process.cwd(), "skills");
+  try {
+    return readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => readFileSync(path.join(dir, f), "utf8")).join("\n\n");
+  } catch {
+    return "";
+  }
+}
 interface PageElement {
   id: number;
   tag: string;
@@ -188,11 +199,24 @@ export async function runAgent(
 ): Promise<IPartSearchResult[]> {
   const { selectedAgent } = await import("./agents/registry");
   const selected = await selectedAgent("browser");
-  if (selected.kind === "cli") {
-    const { runCliBrowserAgent } = await import("./agents/cli-browser");
-    return runCliBrowserAgent(selected.agent, options);
-  }
-  return runClaudeAgent(options);
+  const results =
+    selected.kind === "cli"
+      ? await (await import("./agents/cli-browser")).runCliBrowserAgent(selected.agent, options)
+      : await runClaudeAgent(options);
+  await requestScraper(options.siteId).catch(() => undefined);
+  return results;
+}
+// Skill rule: a site searched by the agent without a specialized scraper gets one built by the
+// implementation agent. Queued once per site (the marker in the prompt is the dedupe).
+export async function requestScraper(siteId: string) {
+  const { adaptersById } = await import("../src/server/parts-scraper/adapters/registry");
+  if (adaptersById[siteId]) return;
+  const { queueSoftwareRun, softwareRuns } = await import("./software/store");
+  const marker = `[scraper:${siteId}]`;
+  if ((await softwareRuns()).some((r) => r.prompt.includes(marker))) return;
+  await queueSoftwareRun(
+    `${marker} Site-ul "${siteId}" nu are scraper specializat. Urmează skill-ul skills/cautare-piese.md: creează adapterul în src/server/parts-scraper/adapters/${siteId}/ după modelul celor existente și înregistrează-l în registry.ts.`,
+  );
 }
 // Runs Claude Code (signed in with `claude auth login`, so it uses the subscription, not an
 // API key) with ONLY these browser tools: no shell, no files, no settings, no user hooks.
@@ -276,7 +300,7 @@ export async function runClaudeAgent(
     for await (const message of query({
       prompt: `Supplier: ${siteId}. Catalogue address: ${options.supplierUrl ?? PARTS_SITES.find((s) => s.id === siteId)?.url}. Current page: ${page.url()}. Only this site is reachable; other addresses are refused. Search terms, in order of preference: ${options.terms.map((t) => `"${t}"`).join(", ")}. Requested part context: ${JSON.stringify(options.piece ?? {})}. Prefer the exact requested code and brand. VIN is context, not verified fitment. Search the catalogue yourself by navigating the page and report what it shows.`,
       options: {
-        systemPrompt: SYSTEM,
+        systemPrompt: `${SYSTEM}\n\nSkills (follow them):\n${skills()}`,
         model: options.model,
         mcpServers: { browser: server },
         tools: [],

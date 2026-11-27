@@ -10,9 +10,9 @@ const protectedFiles = new Set(["lib/store.ts", "lib/accounts.ts", "lib/session-
 function sourceName(name: string, writing: boolean) {
   if (!name || path.isAbsolute(name) || name.includes("\\") || name.split("/").some((part) => part === ".." || part.startsWith(".") || blocked.has(part))) return false;
   if (!/\.(tsx?|jsx?|css|md|json)$/.test(name)) return false;
-  if (!writing) return /^(app|lib|src|tests)\//.test(name) || ["README.md", "AGENTS.md", "package.json", "tsconfig.json", "next.config.mjs", "implementation-plan.md"].includes(name);
+  if (!writing) return /^(app|lib|src|tests|skills)\//.test(name) || ["README.md", "AGENTS.md", "package.json", "tsconfig.json", "next.config.mjs", "implementation-plan.md"].includes(name);
   if (protectedFiles.has(name) || name.startsWith("lib/software/") || name.startsWith("app/api/software/")) return false;
-  return /^(app|lib|src|tests)\/.+\.(tsx?|jsx?|css|md)$/.test(name) || ["worker.ts", "README.md", "implementation-plan.md"].includes(name);
+  return /^(app|lib|src|tests)\/.+\.(tsx?|jsx?|css|md)$/.test(name) || /^skills\/[\w-]+\.md$/.test(name) || ["worker.ts", "README.md", "implementation-plan.md"].includes(name);
 }
 async function withinRoot(root: string, candidate: string) {
   let existing = candidate;
