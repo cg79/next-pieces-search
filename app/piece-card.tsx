@@ -6,6 +6,8 @@ import ClearLogButton from "./clear-log-button";
 import OffersComparison from "./offers-comparison";
 import type { Offer } from "../lib/offers";
 import Tabs, { Tab } from "./tabs";
+import Collapse from "./collapse";
+import JobQuote from "./job-quote";
 interface Entry {
   at: number;
   level: "info" | "error" | "success";
@@ -41,6 +43,9 @@ export default function PieceCard({
   code,
   busy,
   editable,
+  actions,
+  remove,
+  status,
 }: {
   piece: Piece;
   pieceGuid?: string;
@@ -50,6 +55,9 @@ export default function PieceCard({
   code: string;
   busy: boolean;
   editable: boolean;
+  actions?: ReactNode;
+  status?: ReactNode;
+  remove?: ReactNode;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -77,103 +85,123 @@ export default function PieceCard({
     }
   }
   return (
-    <div className="piece">
-      <dl>
-        {FIELDS.map(([key, label]) => (
-          <div key={key} style={{ display: "contents" }}>
-            <dt>{label}</dt>
-            <dd>{piece[key] || "—"}</dd>
-          </div>
-        ))}
-      </dl>
-      {editable && (
-        <div className="edit-row">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              setDraft(piece);
-              setEditing(true);
-            }}
-          >
-            Editează
-          </button>
-        </div>
-      )}
-      <OffersComparison runGuid={runGuid} offers={offers} />
-      <details className="supplier-details"><summary>Jurnale și rezultate pe furnizor</summary>
-      <Tabs
-        idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-suppliers`}
-        tabIndex={Math.min(supplierTab, suppliers.length - 1)}
-        tabIndexChanged={setSupplierTab}
-      >
-        {suppliers.map((s) => (
-          <Tab key={s.siteId} title={s.name}>
-            <p className="note">Termeni: {s.terms.join(", ")}</p>
-            <Tabs
-              idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-${s.siteId}`}
-              tabIndex={inner[s.siteId] ?? 0}
-              tabIndexChanged={(i) => setInner({ ...inner, [s.siteId]: i })}
-            >
-              <Tab title={`Rezultate (${s.resultCount})`}>{s.results}</Tab>
-              <Tab title={`Jurnal (${s.log.length})`}>
-                {s.log.length === 0 ? (
-                  <p className="note">Nicio înregistrare încă.</p>
-                ) : (
-                  <div className="log">
-                    <ol>
-                      {s.log.map((entry, i) => (
-                        <li
-                          key={i}
-                          className={entry.level === "info" ? "" : entry.level}
-                        >
-                          <time>
-                            {new Date(entry.at).toLocaleTimeString("ro-RO")}
-                          </time>{" "}
-                          {entry.message}
-                        </li>
-                      ))}
-                    </ol>
-                    <div className="job-actions center">
-                      <ClearLogButton
-                        runGuid={runGuid}
-                        pieceName={piece.pieceName}
-                        pieceGuid={pieceGuid}
-                        siteId={s.siteId}
-                        code={code}
-                        disabled={busy}
-                      />
-                    </div>
-                  </div>
-                )}
-              </Tab>
-            </Tabs>
-          </Tab>
-        ))}
-      </Tabs>
-      </details>
-      <ModalDlg
-        title={`Editează: ${piece.pieceName || piece.code}`}
-        isOpen={editing}
-        setIsOpen={setEditing}
-        onAccept={save}
-        acceptDisabled={!(draft.pieceName.trim() || draft.code.trim())}
-      >
-        <div className="piece-fields">
+    <Collapse
+      open
+      aside={status}
+      title={
+        [piece.pieceName, piece.code, piece.brand]
+          .filter(Boolean)
+          .join(" · ") || "Piesă"
+      }
+    >
+      <div className="piece">
+        <dl>
           {FIELDS.map(([key, label]) => (
-            <label key={key}>
-              {label}
-              <input
-                maxLength={200}
-                value={draft[key]}
-                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-              />
-            </label>
+            <div key={key} style={{ display: "contents" }}>
+              <dt>{label}</dt>
+              <dd>{piece[key] || "—"}</dd>
+            </div>
           ))}
-        </div>
-        {error && <p role="alert">Nu am putut salva modificările.</p>}
-      </ModalDlg>
-    </div>
+        </dl>
+        {editable && (
+          <div className="edit-row">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setDraft(piece);
+                setEditing(true);
+              }}
+            >
+              Editează
+            </button>
+          </div>
+        )}
+        <Collapse open title={`Compară ofertele (${offers.length})`}>
+          <OffersComparison runGuid={runGuid} offers={offers} />
+          <JobQuote runGuid={runGuid} offers={offers} />
+        </Collapse>
+        <details className="supplier-details">
+          <summary>Jurnale și rezultate pe furnizor</summary>
+          <Tabs
+            idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-suppliers`}
+            tabIndex={Math.min(supplierTab, suppliers.length - 1)}
+            tabIndexChanged={setSupplierTab}
+          >
+            {suppliers.map((s) => (
+              <Tab key={s.siteId} title={s.name}>
+                <p className="note">Termeni: {s.terms.join(", ")}</p>
+                <Tabs
+                  idPrefix={`${runGuid}-${pieceGuid ?? piece.code}-${s.siteId}`}
+                  tabIndex={inner[s.siteId] ?? 0}
+                  tabIndexChanged={(i) => setInner({ ...inner, [s.siteId]: i })}
+                >
+                  <Tab title={`Rezultate (${s.resultCount})`}>{s.results}</Tab>
+                  <Tab title={`Jurnal (${s.log.length})`}>
+                    {s.log.length === 0 ? (
+                      <p className="note">Nicio înregistrare încă.</p>
+                    ) : (
+                      <div className="log">
+                        <ol>
+                          {s.log.map((entry, i) => (
+                            <li
+                              key={i}
+                              className={
+                                entry.level === "info" ? "" : entry.level
+                              }
+                            >
+                              <time>
+                                {new Date(entry.at).toLocaleTimeString("ro-RO")}
+                              </time>{" "}
+                              {entry.message}
+                            </li>
+                          ))}
+                        </ol>
+                        <div className="job-actions center">
+                          <ClearLogButton
+                            runGuid={runGuid}
+                            pieceName={piece.pieceName}
+                            pieceGuid={pieceGuid}
+                            siteId={s.siteId}
+                            code={code}
+                            disabled={busy}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </Tab>
+                </Tabs>
+              </Tab>
+            ))}
+          </Tabs>
+        </details>
+        {actions}
+        {remove}
+        <ModalDlg
+          title={`Editează: ${piece.pieceName || piece.code}`}
+          isOpen={editing}
+          setIsOpen={setEditing}
+          onAccept={save}
+          acceptDisabled={!(draft.pieceName.trim() || draft.code.trim())}
+        >
+          <div className="piece-fields">
+            {FIELDS.map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  maxLength={200}
+                  value={draft[key]}
+                  onChange={(e) =>
+                    setDraft({ ...draft, [key]: e.target.value })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          {error && <p role="alert">Nu am putut salva modificările.</p>}
+        </ModalDlg>
+      </div>
+    </Collapse>
   );
 }

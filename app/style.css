@@ -667,3 +667,8 @@ button.select-trigger:hover:not(:disabled) { background: #f5fafc; border-color: 
 .select-option.selected { font-weight: 600; color: #145743; }
 .select-check { flex: none; width: 12px; height: 10px; stroke: #176b89; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
 .select-option.selected .select-check { visibility: visible; }
+.collapse { border: 1px solid #c9d8e0; border-radius: 8px; background: #fff; margin: 12px 0; }
+.collapse > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer; padding: 10px 14px; font-weight: 600; }
+.collapse-body { padding: 0 14px 14px; }
+.collapse-body > .piece { background: none; border: 0; padding: 0; }
+.collapse-aside { font-weight: 400; font-size: .875rem; text-align: right; }

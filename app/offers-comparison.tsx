@@ -29,7 +29,6 @@ export default function OffersComparison({ offers, runGuid }: { offers: Offer[];
   const brandOptions = [{ value: "", label: "Toate mărcile" }, ...[...new Set(offers.map((o) => normalizeBrand(o.brand)).filter(Boolean))].sort().map((b) => ({ value: b, label: b }))];
   const supplierOptions = [{ value: "", label: "Toți furnizorii" }, ...[...new Map(offers.map((o) => [o.siteId, o.supplier])).entries()].map(([id, name]) => ({ value: id, label: name }))];
   return <section className="offer-comparison" aria-label="Compară ofertele">
-    <h3>Compară ofertele <small>({offers.length})</small></h3>
     <p className="note">Codul exact nu confirmă compatibilitatea cu vehiculul. Prețurile sunt grupate după cod, marcă, monedă și TVA; ambalarea și transportul se verifică la furnizor.</p>
     <div className="offer-filters">
       <Checkbox checked={stock} onChange={setStock}>În stoc</Checkbox>

@@ -14,7 +14,6 @@ import DeleteSearchButton from "./delete-search-button";
 import LocalSearchForm from "./local-search-form";
 import StartButton from "./start-button";
 import LiveStatus from "./live-status";
-import JobQuote from "./job-quote";
 import JobProgress from "./job-progress";
 import WorkshopPreferences from "./workshop-preferences";
 import SoftwareRequirements from "./software-requirements";
@@ -121,8 +120,16 @@ export default async function Page({
     claudeLoggedIn(),
     agentSettings(),
   ]);
-  const visibleQueue = queue.filter((job) => matchesHistory(job, query)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
-  const views = new Map(visibleQueue.map((job) => [job.runGuid, jobViews(job, searchesFor(job.runGuid), accounts)]));
+  const visibleQueue = queue
+    .filter((job) => matchesHistory(job, query))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 20);
+  const views = new Map(
+    visibleQueue.map((job) => [
+      job.runGuid,
+      jobViews(job, searchesFor(job.runGuid), accounts),
+    ]),
+  );
   // Suppliers FullSD did not plan for this run are shown disabled: ticking them would search nothing.
   const siteOptions = (job: LocalJob) =>
     accounts.map((account) => {
@@ -171,7 +178,15 @@ export default async function Page({
       <nav className="tabs">
         <Link
           href="/"
-          className={accountsTab || claudeTab || pairingTab || preferencesTab || softwareTab ? "" : "active"}
+          className={
+            accountsTab ||
+            claudeTab ||
+            pairingTab ||
+            preferencesTab ||
+            softwareTab
+              ? ""
+              : "active"
+          }
         >
           Căutări
         </Link>
@@ -184,10 +199,21 @@ export default async function Page({
         <Link href="/?tab=claude" className={claudeTab ? "active" : ""}>
           Agenți AI
         </Link>
-        <Link href="/?tab=preferences" className={preferencesTab ? "active" : ""}>Preferințe service</Link>
-        <Link href="/?tab=software" className={softwareTab ? "active" : ""}>Cerințe soft</Link>
+        <Link
+          href="/?tab=preferences"
+          className={preferencesTab ? "active" : ""}
+        >
+          Preferințe service
+        </Link>
+        <Link href="/?tab=software" className={softwareTab ? "active" : ""}>
+          Cerințe soft
+        </Link>
       </nav>
-      {softwareTab ? <SoftwareRequirements code={code} claudeReady={loggedIn} /> : preferencesTab ? <WorkshopPreferences suppliers={accounts} /> : pairingTab ? (
+      {softwareTab ? (
+        <SoftwareRequirements code={code} claudeReady={loggedIn} />
+      ) : preferencesTab ? (
+        <WorkshopPreferences suppliers={accounts} />
+      ) : pairingTab ? (
         <section className="card">
           <h2>Asociază acest calculator</h2>
           <p>
@@ -206,24 +232,31 @@ export default async function Page({
           <section className="card">
             <h2>Agent Claude</h2>
             <p>
-              Bifează „Folosește AI agent” sub butonul de căutare pentru ca agentul Claude Code să caute piesa pe
-              site-ul furnizorului, folosind abonamentul tău Claude (fără cheie
-              API).{" "}
+              Bifează „Folosește AI agent” sub butonul de căutare pentru ca
+              agentul Claude Code să caute piesa pe site-ul furnizorului,
+              folosind abonamentul tău Claude (fără cheie API).{" "}
               <strong>
-                {loggedIn ? "Autentificat." : "Neautentificat — agentul e oprit."}
+                {loggedIn
+                  ? "Autentificat."
+                  : "Neautentificat — agentul e oprit."}
               </strong>
             </p>
             <h3>Cum te autentifici</h3>
             <ClaudeInstructions />
             <p className="note">
-              Agentul are doar uneltele de browser ale acestei aplicații: nu poate
-              rula comenzi și nu citește fișiere. Consumă din limita
-              abonamentului. Dacă ai ANTHROPIC_API_KEY setat în mediu, e ignorat.
+              Agentul are doar uneltele de browser ale acestei aplicații: nu
+              poate rula comenzi și nu citește fișiere. Consumă din limita
+              abonamentului. Dacă ai ANTHROPIC_API_KEY setat în mediu, e
+              ignorat.
             </p>
           </section>
           <section className="card">
             <h2>Alți agenți și alegerea lor</h2>
-            <AgentsManager code={code} initial={agents} claudeReady={loggedIn} />
+            <AgentsManager
+              code={code}
+              initial={agents}
+              claudeReady={loggedIn}
+            />
           </section>
         </>
       ) : accountsTab ? (
@@ -253,7 +286,10 @@ export default async function Page({
                 aiOnly: account.custom,
                 id: account.siteId,
                 name: account.name,
-                ready: account.configured && account.enabled && !account.authRequired,
+                ready:
+                  account.configured &&
+                  account.enabled &&
+                  !account.authRequired,
               }))}
             />
           </section>
@@ -262,26 +298,73 @@ export default async function Page({
               <h2>Căutări locale</h2>
               <span>{active.length} active</span>
             </div>
-            <form action="/" method="get" className="history-search"><label>Caută în istoric după piesă, cod, VIN, vehicul sau lucrare<input name="q" defaultValue={query} maxLength={200} placeholder="Cod, VIN sau număr lucrare" /></label><button type="submit">Filtrează istoricul</button>{query && <Link href="/">Resetează</Link>}</form>
+            <form action="/" method="get" className="history-search">
+              <label>
+                Caută în istoric după piesă, cod, VIN, vehicul sau lucrare
+                <input
+                  name="q"
+                  defaultValue={query}
+                  maxLength={200}
+                  placeholder="Cod, VIN sau număr lucrare"
+                />
+              </label>
+              <button type="submit">Filtrează istoricul</button>
+              {query && <Link href="/">Resetează</Link>}
+            </form>
             {visibleQueue.length === 0 ? (
               <p>Nu există căutări pentru criteriile selectate.</p>
             ) : (
               <ul>
                 {visibleQueue.map((job) => (
-                    <li key={job.runGuid}>
+                  <li key={job.runGuid}>
+                    {!job.details?.length && (
                       <div className="row">
                         <strong>{stateLabel(job)}</strong>
                         <time>
                           {new Date(job.updatedAt).toLocaleString("ro-RO")}
                         </time>
                       </div>
-                      {job.local && <JobProgress runGuid={job.runGuid} code={code} progress={job.taskProgress ?? {}} idle={job.state === "finished"} tasks={(job.details ?? []).flatMap((d) => d.pieceGuid ? [{ key: taskKey(d.pieceGuid, d.siteId), pieceGuid: d.pieceGuid, siteId: d.siteId, label: `${pieceLabel(d)} · ${accounts.find((a) => a.siteId === d.siteId)?.name ?? d.siteId}` }] : [])} />}
-                      {(job.vehicleLabel || job.workOrder) && <p>{job.vehicleLabel}{job.workOrder && ` · Lucrare: ${job.workOrder}`}</p>}
-                      {job.details?.length ? (
-                        <div className="details">
-                          {(views.get(job.runGuid) ?? []).map(({ piece: group, rows, searches: pieceSearches, offers }) => (
+                    )}
+                    {job.local && (
+                      <JobProgress
+                        runGuid={job.runGuid}
+                        code={code}
+                        progress={job.taskProgress ?? {}}
+                        idle={job.state === "finished"}
+                        tasks={(job.details ?? []).flatMap((d) =>
+                          d.pieceGuid
+                            ? [
+                                {
+                                  key: taskKey(d.pieceGuid, d.siteId),
+                                  pieceGuid: d.pieceGuid,
+                                  siteId: d.siteId,
+                                  label: `${pieceLabel(d)} · ${accounts.find((a) => a.siteId === d.siteId)?.name ?? d.siteId}`,
+                                },
+                              ]
+                            : [],
+                        )}
+                      />
+                    )}
+                    {(job.vehicleLabel || job.workOrder) && (
+                      <p>
+                        {job.vehicleLabel}
+                        {job.workOrder && ` · Lucrare: ${job.workOrder}`}
+                      </p>
+                    )}
+                    {job.details?.length ? (
+                      <div className="details">
+                        {(views.get(job.runGuid) ?? []).map(
+                          ({
+                            piece: group,
+                            rows,
+                            searches: pieceSearches,
+                            offers,
+                          }) => (
                             <PieceCard
-                              key={group.pieceGuid ?? `${group.pieceName}|${group.code}|${group.brand}|${group.vin}`}
+                              key={
+                                group.pieceGuid ??
+                                `${group.pieceName}|${group.code}|${group.brand}|${group.vin}`
+                              }
                               pieceGuid={group.pieceGuid}
                               offers={offers}
                               piece={{
@@ -323,71 +406,87 @@ export default async function Page({
                               }
                               runGuid={job.runGuid}
                               code={code}
+                              status={
+                                <>
+                                  <strong>{stateLabel(job)}</strong>
+                                  {" · "}
+                                  <time>
+                                    {new Date(job.updatedAt).toLocaleString(
+                                      "ro-RO",
+                                    )}
+                                  </time>
+                                </>
+                              }
+                              actions={
+                                job.state === "finished" && (
+                                  <StartButton
+                                    runGuid={job.runGuid}
+                                    code={code}
+                                    ready={ready}
+                                    agentReady={loggedIn}
+                                    initialUseAiAgent={job.useAiAgent === true}
+                                    sites={siteOptions(job)}
+                                    label="Caută din nou"
+                                  />
+                                )
+                              }
+                              remove={
+                                <div className="job-actions">
+                                  <DeleteSearchButton
+                                    runGuid={job.runGuid}
+                                    code={code}
+                                    disabled={
+                                      !(
+                                        ["finished", "blocked"].includes(
+                                          job.state,
+                                        ) ||
+                                        (job.state === "queued" &&
+                                          job.started === false)
+                                      )
+                                    }
+                                  />
+                                </div>
+                              }
                               busy={["running", "awaiting_auth"].includes(
                                 job.state,
                               )}
                             />
-                          ))}
-                        </div>
-                      ) : null}
-                      <JobQuote runGuid={job.runGuid} offers={(views.get(job.runGuid) ?? []).flatMap((group) => group.offers)} />
-                      {job.started === false && job.state === "queued" && (
-                        <StartButton
+                          ),
+                        )}
+                      </div>
+                    ) : null}
+                    {job.started === false && job.state === "queued" && (
+                      <StartButton
+                        runGuid={job.runGuid}
+                        code={code}
+                        ready={ready}
+                        agentReady={loggedIn}
+                        initialUseAiAgent={job.useAiAgent === true}
+                        sites={siteOptions(job)}
+                      />
+                    )}
+                    {job.state === "awaiting_auth" && job.authentication && (
+                      <div className="auth-panel">
+                        <h3>Conectare la {job.authentication.siteId}</h3>
+                        <p role="status">{job.authentication.message}</p>
+                        <p>
+                          Solicitarea expiră la{" "}
+                          {new Date(
+                            job.authentication.deadline,
+                          ).toLocaleTimeString("ro-RO")}
+                          .
+                        </p>
+                        <AuthenticationActions
                           runGuid={job.runGuid}
+                          requestId={job.authentication.requestId}
                           code={code}
                           ready={ready}
-                          agentReady={loggedIn}
-                          initialUseAiAgent={job.useAiAgent === true}
-                          sites={siteOptions(job)}
-                        />
-                      )}
-                      {job.state === "finished" && (
-                        <StartButton
-                          runGuid={job.runGuid}
-                          code={code}
-                          ready={ready}
-                          agentReady={loggedIn}
-                          initialUseAiAgent={job.useAiAgent === true}
-                          sites={siteOptions(job)}
-                          label="Caută din nou"
-                        />
-                      )}
-                      <div className="job-actions">
-                        <DeleteSearchButton
-                          runGuid={job.runGuid}
-                          code={code}
-                          disabled={
-                            !(
-                              ["finished", "blocked"].includes(job.state) ||
-                              (job.state === "queued" && job.started === false)
-                            )
-                          }
                         />
                       </div>
-                      {job.state === "awaiting_auth" && job.authentication && (
-                        <div className="auth-panel">
-                          <h3>Conectare la {job.authentication.siteId}</h3>
-                          <p role="status">{job.authentication.message}</p>
-                          <p>
-                            Solicitarea expiră la{" "}
-                            {new Date(
-                              job.authentication.deadline,
-                            ).toLocaleTimeString("ro-RO")}
-                            .
-                          </p>
-                          <AuthenticationActions
-                            runGuid={job.runGuid}
-                            requestId={job.authentication.requestId}
-                            code={code}
-                            ready={ready}
-                          />
-                        </div>
-                      )}
-                      {job.error !== undefined && (
-                        <p role="alert">{job.error}</p>
-                      )}
-                    </li>
-                  ))}
+                    )}
+                    {job.error !== undefined && <p role="alert">{job.error}</p>}
+                  </li>
+                ))}
               </ul>
             )}
             <form action="/" method="get">
