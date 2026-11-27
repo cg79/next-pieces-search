@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { dataDir, pairingCode, readPrivateJson, writePrivateJson, writePrivateOnce } from "../store";
+import { pendingQuestion } from "./view";
 import { emptyDocument, requirementDocument, type RichNode } from "./document";
 export interface SoftwareDraft { document: RichNode; version: number; updatedAt: number; }
 export interface SoftwareMessage { id: number; at: number; role: "assistant" | "tool" | "system" | "question" | "user"; text: string; options?: string[]; }
@@ -52,8 +53,6 @@ export async function stopSoftwareRun(id: unknown) {
   if (!run || !isActive(run)) throw new Error("RUN_NOT_ACTIVE");
   await writePrivateOnce(`${id}.software-stop`, `software-stop:${id}`, { stop: true });
 }
-/** The agent's open question: the last message, when it is a question nobody answered yet. */
-export const pendingQuestion = (run: SoftwareRun) => { const last = run.messages.at(-1); return last?.role === "question" ? last : undefined; };
 export async function answerSoftwareQuestion(id: unknown, questionId: unknown, text: unknown) {
   validRunId(id);
   const run = (await softwareRuns()).find((r) => r.id === id);

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { RichNode } from "../lib/software/document";
-import { pendingQuestion, type SoftwareRun } from "../lib/software/store";
-import { mergeSoftwareSnapshot, type SoftwareSnapshot as Snapshot } from "../lib/software/view";
+import type { SoftwareRun } from "../lib/software/store";
+import { mergeSoftwareSnapshot, pendingQuestion, type SoftwareSnapshot as Snapshot } from "../lib/software/view";
 const empty: RichNode = { type: "doc", content: [{ type: "paragraph" }] };
 const errors: Record<string, string> = {
   DRAFT_CONFLICT: "Cerințele au fost schimbate în alt tab. Reîncarcă varianta salvată înainte să continui.",
