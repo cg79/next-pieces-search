@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Collapse from "./collapse";
 import type { SoftwareRun } from "../lib/software/store";
 import { mergeSoftwareSnapshot, pendingQuestion, type SoftwareSnapshot as Snapshot } from "../lib/software/view";
 const errors: Record<string, string> = {
@@ -89,7 +90,7 @@ export default function SoftwareRequirements({ code, claudeReady }: { code: stri
       {runs.map((run) => <div key={run.id} className="chat-run">
         <div className="chat-msg user"><b>{who.user}</b><p>{run.prompt}</p></div>
         {run.messages.map((m) => <div key={m.id} className={`chat-msg ${m.role}`}><b>{who[m.role]} · {new Date(m.at).toLocaleTimeString("ro-RO")}</b><p>{m.text}</p></div>)}
-        {!!run.modifiedFiles.length && <details className="implementation-files"><summary>Fișiere modificate ({run.modifiedFiles.length})</summary><ul>{run.modifiedFiles.map((name) => <li key={name}>{name}</li>)}</ul></details>}
+        {!!run.modifiedFiles.length && <Collapse title={`Fișiere modificate (${run.modifiedFiles.length})`}><ul className="implementation-files">{run.modifiedFiles.map((name) => <li key={name}>{name}</li>)}</ul></Collapse>}
       </div>)}
       {active && !question && <p className="note chat-working">Claude lucrează…</p>}
     </div>

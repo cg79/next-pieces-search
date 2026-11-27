@@ -112,6 +112,13 @@ export async function POST(request: Request) {
     job.useAiAgent = useAiAgent;
     job.sites = body.sites as string[];
     if (job.state === "finished" && job.local) {
+      // Ticked suppliers the run did not plan yet are added for every piece (same piece, new site).
+      const identity = (d: { pieceName: string; code: string; brand: string; vin: string }) => JSON.stringify([d.pieceName, d.code, d.brand, d.vin]);
+      const have = new Set((job.details ?? []).map((d) => `${identity(d)}|${d.siteId}`));
+      const firstPerPiece = new Map((job.details ?? []).map((d) => [identity(d), d]));
+      for (const d of firstPerPiece.values())
+        for (const siteId of body.sites as string[])
+          if (!have.has(`${identity(d)}|${siteId}`)) job.details!.push({ ...d, siteId });
       // Recompute terms so a search saved before a term-order change picks up the current order.
       job.details = job.details?.map((d) => ({ ...d, terms: localTerms(d) }));
       await resetCancellation(job.runGuid);

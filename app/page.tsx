@@ -136,7 +136,9 @@ export default async function Page({
       const site = { id: account.siteId, name: account.name };
       const view = accounts.find((a) => a.siteId === site.id);
       const inRun =
-        !job.details?.length || job.details.some((d) => d.siteId === site.id);
+        job.local === true ||
+        !job.details?.length ||
+        job.details.some((d) => d.siteId === site.id);
       return {
         id: site.id,
         name: site.name,

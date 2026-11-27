@@ -5,6 +5,7 @@ import { defaultPreferences, parsePreferences, PREFERENCES_KEY } from "../lib/wo
 import { useQuote } from "./use-quote";
 import Checkbox from "./checkbox";
 import Select from "./select";
+import OfferRow from "./offer-row";
 export default function OffersComparison({ offers, runGuid }: { offers: Offer[]; runGuid: string }) {
   const [brand, setBrand] = useState("");
   const [supplier, setSupplier] = useState("");
@@ -39,18 +40,12 @@ export default function OffersComparison({ offers, runGuid }: { offers: Offer[];
       <button type="button" className="secondary" onClick={() => { setBrand(""); setSupplier(""); setStock(false); setExact(false); setDays(""); }}>Resetează filtrele</button>
     </div>
     {days !== "" && <p className="note">Filtrul de livrare exclude ofertele fără un termen explicit în zile sau ore.</p>}
-    <p role="status">{shown.length} din {offers.length} oferte afișate.</p>
-    {shown.length ? <div className="table-scroll"><table className="offers-table"><thead><tr><th>Deviz</th><th>Furnizor</th><th>Produs și potrivire</th><th>Preț afișat</th><th>Stoc și livrare</th><th>Verificat</th><th>Ofertă</th></tr></thead><tbody>
+    <p role="status" className="offer-count">{shown.length} din {offers.length} oferte afișate.</p>
+    {shown.length ? <div className="table-scroll"><table className="offers-table"><thead><tr><th>Deviz</th><th>Produs, furnizor și potrivire</th><th>Preț afișat</th><th>Stoc și livrare</th><th>Verificat</th><th>Ofertă</th></tr></thead><tbody>
       {shown.map((offer) => {
         const same = shown.filter((o) => o.productKey === offer.productKey && priceBasis(o) === priceBasis(offer) && o.price !== null);
         const cheapest = offer.price !== null && offer.brand && offer.currency && offer.vat !== null && new Set(same.map((o) => o.siteId)).size > 1 && offer.price === Math.min(...same.map((o) => o.price!));
-        return <tr key={offer.id}><td><Checkbox checked={!!selection[offer.id]} onChange={(on) => update(offer.id, on ? 1 : 0)}><span className="sr-only">Selectează {offer.code || offer.name}</span></Checkbox></td>
-          <td>{offer.supplier}{preferences.suppliers.includes(offer.siteId) && <small className="offer-tag">Preferat</small>}</td>
-          <td><strong>{offer.code || "Cod necunoscut"}</strong><span>{offer.brand || "Marcă necunoscută"} · {offer.name}</span><small className={`offer-tag ${offer.match}`}>{matchLabel[offer.match]}</small></td>
-          <td><strong>{offer.price === null ? "Preț necunoscut" : new Intl.NumberFormat("ro-RO", { maximumFractionDigits: 2 }).format(offer.price)}</strong><small>{priceBasis(offer)}</small>{cheapest && <small className="offer-tag exact">Preț minim în grup</small>}</td>
-          <td>{offer.stock ? `În stoc${offer.qty === null ? "" : ` (${offer.qty})`}` : "Stoc de confirmat"}<small>{offer.delivery ?? "Livrare necunoscută"}</small></td>
-          <td><time dateTime={new Date(offer.checkedAt).toISOString()}>{new Date(offer.checkedAt).toLocaleString("ro-RO")}</time></td>
-          <td>{offer.url ? <a href={offer.url} target="_blank" rel="noreferrer">Deschide</a> : "Fără link"}</td></tr>;
+        return <OfferRow key={offer.id} offer={offer} selected={!!selection[offer.id]} onSelect={(on) => update(offer.id, on ? 1 : 0)} preferred={preferences.suppliers.includes(offer.siteId)} cheapest={!!cheapest} />;
       })}
     </tbody></table></div> : <p className="note">{offers.length ? "Nicio ofertă nu corespunde filtrelor." : "Ofertele vor apărea aici pe măsură ce furnizorii sunt verificați."}</p>}
     {error && <p role="alert">{error}</p>}
