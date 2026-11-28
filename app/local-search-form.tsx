@@ -9,6 +9,7 @@ interface Site {
   name: string;
   ready: boolean;
   aiOnly?: boolean;
+  dismantler?: boolean;
 }
 export default function LocalSearchForm({
   code,
@@ -28,6 +29,7 @@ export default function LocalSearchForm({
     sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
   );
   const [useAiAgent, setUseAiAgent] = useState(false);
+  const [dismantlersFirst, setDismantlersFirst] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -49,7 +51,7 @@ export default function LocalSearchForm({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ ...context, pieces: pieces.map(({ id: _id, ...piece }) => piece), sites: selected, useAiAgent }),
+        body: JSON.stringify({ ...context, pieces: pieces.map(({ id: _id, ...piece }) => piece), sites: selected, useAiAgent, dismantlersFirst }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { error?: string };
@@ -108,6 +110,11 @@ export default function LocalSearchForm({
             if (!enabled) setSelected((current) => current.filter((id) => !sites.find((site) => site.id === id)?.aiOnly));
           }} />
         </div>
+        {sites.some((site) => site.dismantler) && (
+          <Checkbox checked={dismantlersFirst} onChange={setDismantlersFirst}>
+            Caută întâi în dezmembrări
+          </Checkbox>
+        )}
         <div className="site-list" role="group" aria-label="Furnizori">
           {sites.map((site) => (
             <Checkbox

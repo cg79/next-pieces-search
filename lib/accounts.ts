@@ -11,7 +11,7 @@ export interface Account {
   /** Set after a failed login; cleared by saving the account again. */
   authRequired?: boolean;
   /** Custom catalog metadata, stored encrypted alongside its optional credentials. */
-  site?: { name: string; url: string };
+  site?: { name: string; url: string; category?: "dismantler" };
 }
 type Accounts = Record<string, Account | undefined>;
 // One set of supplier accounts per computer, encrypted with the local queue key.
@@ -42,6 +42,7 @@ export async function accountViews() {
     const account = accounts[site.id];
     return {
       siteId: site.id, name: site.name, url: site.url, custom: site.custom,
+      category: "category" in site ? site.category : undefined,
       username: account?.username ?? "",
       configured: account !== undefined,
       enabled: account?.enabled ?? false,
@@ -70,7 +71,7 @@ export async function addSupplier(input: Record<string, unknown>) {
   const siteId = `custom-${createHash("sha256").update(host).digest("hex").slice(0, 20)}`;
   accounts[siteId] = {
     username: username.trim(), password, enabled: true, revision: randomUUID(),
-    site: { name: host, url },
+    site: { name: host, url, ...(input.category === "dismantler" ? { category: "dismantler" as const } : {}) },
   };
   await save(accounts);
   return siteId;
@@ -115,4 +116,8 @@ export async function markAuthRequired(siteId: string, revision: string) {
   if (account?.revision !== revision) return;
   account.authRequired = true;
   await save(accounts);
+}
+/** Ids of dismantler (dezmembrări) suppliers. */
+export async function dismantlerIds() {
+  return (await supplierSites()).filter((s) => "category" in s && s.category === "dismantler").map((s) => s.id);
 }

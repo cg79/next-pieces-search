@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import ModalDlg from "./modal-dlg";
 
-export default function AddSupplierButton({ code }: { code: string }) {
+export default function AddSupplierButton({ code, category }: { code: string; category?: "dismantler" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ url: "", username: "", password: "" });
@@ -23,7 +23,7 @@ export default function AddSupplierButton({ code }: { code: string }) {
       const response = await fetch("/api/accounts", {
         method: "POST", credentials: "omit",
         headers: { "Content-Type": "application/json", "X-Parts-Local-Code": code },
-        body: JSON.stringify({ action: "add", ...draft }),
+        body: JSON.stringify({ action: "add", category, ...draft }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { error?: string };

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { editLocalJob, newLocalJob, parseLocalPieces } from "../../../lib/local-search";
 import { renamePiece } from "../../../lib/search-log";
-import { supplierSites } from "../../../lib/accounts";
+import { dismantlerIds, supplierSites } from "../../../lib/accounts";
 import { enqueue, jobs, pairingCode, updateJob } from "../../../lib/store";
 import { readBoundedJson } from "@/server/parts-scraper/read-json";
 export const runtime = "nodejs";
@@ -55,7 +55,13 @@ export async function POST(request: Request) {
       return Response.json({ error: "AI_REQUIRED" }, { status: 400, headers });
     if (body.useAiAgent !== undefined && typeof body.useAiAgent !== "boolean")
       throw new Error("INVALID_REQUEST");
-    await enqueue(newLocalJob(pieces, body.sites as string[], body.useAiAgent === true, { vehicleLabel: field("vehicleLabel"), workOrder: field("workOrder") }));
+    const job = newLocalJob(pieces, body.sites as string[], body.useAiAgent === true, { vehicleLabel: field("vehicleLabel"), workOrder: field("workOrder") });
+    if (body.dismantlersFirst === true) {
+      // The worker runs `pending` in order: dismantlers first (stable sort keeps the rest as is).
+      const first = new Set(await dismantlerIds());
+      job.pending?.sort((a, b) => Number(first.has(b.siteId)) - Number(first.has(a.siteId)));
+    }
+    await enqueue(job);
     return Response.json({ started: true }, { headers });
   } catch {
     return Response.json(

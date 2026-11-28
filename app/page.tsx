@@ -286,6 +286,7 @@ export default async function Page({
               agentReady={loggedIn}
               sites={accounts.map((account) => ({
                 aiOnly: account.custom,
+                dismantler: account.category === "dismantler",
                 id: account.siteId,
                 name: account.name,
                 ready:

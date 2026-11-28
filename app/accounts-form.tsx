@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Checkbox from "./checkbox";
 import AddSupplierButton from "./add-supplier-button";
+import Tabs, { Tab } from "./tabs";
+import { DISMANTLERS } from "../lib/dismantlers";
 interface View {
   siteId: string;
   name: string;
@@ -12,6 +14,7 @@ interface View {
   configured: boolean;
   enabled: boolean;
   authRequired: boolean;
+  category?: "dismantler";
 }
 function Row({ view, code }: { view: View; code: string }) {
   const router = useRouter();
@@ -107,6 +110,39 @@ function Row({ view, code }: { view: View; code: string }) {
     </li>
   );
 }
+// One-click add of a known dismantler site (searched with the AI agent, like any custom supplier).
+function Suggestions({ views, code }: { views: View[]; code: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState("");
+  const have = new Set(views.map((v) => v.url.replace(/^https:\/\/(www\.)?/, "").replace(/\/.*$/, "")));
+  const missing = DISMANTLERS.filter((d) => !have.has(d.url.replace(/^https:\/\/(www\.)?/, "").replace(/\/.*$/, "")));
+  if (!missing.length) return null;
+  const add = async (url: string) => {
+    setBusy(url);
+    await fetch("/api/accounts", {
+      method: "POST", credentials: "omit",
+      headers: { "Content-Type": "application/json", "X-Parts-Local-Code": code },
+      body: JSON.stringify({ action: "add", category: "dismantler", url }),
+    }).catch(() => undefined);
+    setBusy("");
+    router.refresh();
+  };
+  return (
+    <>
+      <h3>Site-uri sugerate</h3>
+      <ul>
+        {missing.map((d) => (
+          <li key={d.url}>
+            <div className="row">
+              <div><strong>{d.name}</strong><p className="note supplier-address">{d.url} · {d.note}</p></div>
+              <button type="button" className="secondary small" disabled={busy !== ""} onClick={() => void add(d.url)}>Adaugă</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 export default function AccountsForm({
   views,
   code,
@@ -114,18 +150,26 @@ export default function AccountsForm({
   views: View[];
   code: string;
 }) {
-  return (
-    <>
-    <AddSupplierButton code={code} />
+  const [tab, setTab] = useState(0);
+  const list = (items: View[]) => (
     <ul>
-      {views.map((view) => (
-        <Row
-          key={`${view.siteId}:${view.configured}:${view.username}`}
-          view={view}
-          code={code}
-        />
+      {items.map((view) => (
+        <Row key={`${view.siteId}:${view.configured}:${view.username}`} view={view} code={code} />
       ))}
     </ul>
-    </>
+  );
+  const dismantlers = views.filter((v) => v.category === "dismantler");
+  return (
+    <Tabs idPrefix="accounts" tabIndex={tab} tabIndexChanged={setTab}>
+      <Tab title="Magazine auto">
+        <AddSupplierButton code={code} />
+        {list(views.filter((v) => v.category !== "dismantler"))}
+      </Tab>
+      <Tab title="Dezmembrări">
+        <AddSupplierButton code={code} category="dismantler" />
+        {list(dismantlers)}
+        <Suggestions views={views} code={code} />
+      </Tab>
+    </Tabs>
   );
 }
