@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AgentToggle from "./agent-toggle";
 import Checkbox from "./checkbox";
+import AddPieceModal from "./add-piece-modal";
 interface Site {
   id: string;
   name: string;
@@ -21,13 +22,13 @@ export default function LocalSearchForm({
   agentReady: boolean;
 }) {
   const router = useRouter();
-  const emptyPiece = { pieceName: "", code: "", brand: "" };
-  const [pieces, setPieces] = useState([{ ...emptyPiece, id: "first-piece" }]);
+    const [pieces, setPieces] = useState<{ id: string; pieceName: string; code: string; brand: string }[]>([]);
   const [context, setContext] = useState({ vin: "", vehicleLabel: "", workOrder: "" });
   const [selected, setSelected] = useState(
     sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
   );
   const [useAiAgent, setUseAiAgent] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: React.FormEvent) {
@@ -58,7 +59,7 @@ export default function LocalSearchForm({
         }
         throw new Error();
       }
-      setPieces([{ ...emptyPiece, id: crypto.randomUUID() }]);
+      setPieces([]);
       router.refresh();
     } catch {
       setError("Nu am putut porni căutarea. Verifică datele introduse.");
@@ -72,19 +73,28 @@ export default function LocalSearchForm({
         {([["vin", "VIN"], ["vehicleLabel", "Vehicul"], ["workOrder", "Lucrare / număr comandă"]] as const).map(([key, label]) => <label key={key}>{label}<input maxLength={200} value={context[key]} onChange={(e) => setContext({ ...context, [key]: e.target.value })} /></label>)}
       </div>
       <p className="note">O singură căutare pentru lista lucrării, până la 20 de piese. VIN-ul este context; compatibilitatea se verifică separat.</p>
+      <div className="add-piece-row">
+        <button type="button" className="secondary small" disabled={busy || pieces.length >= 20} onClick={() => setAdding(true)}>Adaugă piesă</button>
+        {!pieces.length && <span className="note">Nicio piesă adăugată. Folosește „Adaugă piesă”.</span>}
+      </div>
       {pieces.map((piece, index) => <fieldset className="piece-row" key={piece.id} disabled={busy}>
         <legend>Piesa {index + 1}</legend><div className="piece-fields">
           {([["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const).map(([key, label]) => <label key={key}>{label} {index + 1}<input id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value } : row))} /></label>)}
         </div>
         {pieces.length > 1 && <button type="button" className="secondary" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>Elimină piesa {index + 1}</button>}
       </fieldset>)}
-      <button type="button" className="secondary" disabled={busy || pieces.length >= 20} onClick={() => setPieces((rows) => [...rows, { ...emptyPiece, id: crypto.randomUUID() }])}>Adaugă piesă</button>
+      <AddPieceModal isOpen={adding} setIsOpen={setAdding} onAdd={(piece) => {
+        if (pieces.length >= 20) return false;
+        setPieces((rows) => [...rows, { ...piece, id: crypto.randomUUID() }]);
+        return true;
+      }} />
       <div className="start-row">
         <div className="search-controls">
           <button
             type="submit"
             disabled={
               busy ||
+              !pieces.length ||
               !ready ||
               (useAiAgent && !agentReady) ||
               selected.length === 0 || sites.some((site) => site.aiOnly && selected.includes(site.id) && !useAiAgent)

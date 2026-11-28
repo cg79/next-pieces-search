@@ -730,3 +730,9 @@ button.select-trigger:hover:not(:disabled) { background: #f5fafc; border-color: 
 .offer-link:hover { background: #176b89; color: #fff; }
 .offer-supplier { display: flex !important; align-items: center; gap: 8px; font-weight: 600; }
 .offers-table { min-width: 760px; }
+.chat-composer .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.modal-option { margin-top: 14px; }
+
+.add-piece-row { display: flex; align-items: center; gap: 12px; }
+.add-piece-row .note { margin: 0; }
+button.small { padding: 4px 10px; font-size: 0.875rem; }
