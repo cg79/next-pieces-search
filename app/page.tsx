@@ -368,6 +368,7 @@ export default async function Page({
                                 `${group.pieceName}|${group.code}|${group.brand}|${group.vin}`
                               }
                               pieceGuid={group.pieceGuid}
+                              fullsd={!job.local}
                               offers={offers}
                               piece={{
                                 pieceName: group.pieceName,

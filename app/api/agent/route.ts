@@ -81,8 +81,9 @@ export async function POST(request: Request) {
       .then((r) => r.json())
       .then((r) => (r as { data?: { tasks?: never[] } }).data?.tasks)
       .catch(() => undefined);
+    // FullSD pieces start searching right away (no "Caută" click).
     await enqueue({
-      started: false,
+      started: true,
       details,
       runGuid: body.runGuid,
       capability: body.capability,

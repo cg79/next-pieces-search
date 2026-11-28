@@ -37,6 +37,7 @@ const FIELDS = [
 export default function PieceCard({
   piece,
   pieceGuid,
+  fullsd,
   offers,
   suppliers,
   runGuid,
@@ -49,6 +50,8 @@ export default function PieceCard({
 }: {
   piece: Piece;
   pieceGuid?: string;
+  /** Sent from FullSD: searches start by themselves and offers can go into the car's estimate. */
+  fullsd?: boolean;
   offers: Offer[];
   suppliers: Supplier[];
   runGuid: string;
@@ -90,6 +93,13 @@ export default function PieceCard({
       className={busy ? "busy" : undefined}
       aside={
         <>
+          {fullsd && (
+            <svg className="fullsd-icon" viewBox="0 0 24 24" width="18" height="18" role="img" aria-label="Trimisă din FullSD">
+              <title>Trimisă din FullSD</title>
+              <rect width="24" height="24" rx="6" fill="currentColor" />
+              <text x="12" y="16" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">FS</text>
+            </svg>
+          )}
           {busy && (
             <svg
               className="spinner"
@@ -155,7 +165,7 @@ export default function PieceCard({
         )}
         <Collapse open title={`Compară ofertele (${offers.length})`}>
           <OffersComparison runGuid={runGuid} offers={offers} />
-          <JobQuote runGuid={runGuid} offers={offers} />
+          {fullsd && pieceGuid && <JobQuote runGuid={runGuid} pieceGuid={pieceGuid} code={code} offers={offers} />}
         </Collapse>
         <Collapse title="Jurnale și rezultate pe furnizor">
           <Tabs
