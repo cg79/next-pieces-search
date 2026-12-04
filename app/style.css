@@ -54,6 +54,9 @@ h1 {
   letter-spacing: -0.045em;
   margin: 0 0 8px;
 }
+h1.title-red {
+  color: #c62828;
+}
 .intro p {
   font-size: 0.875rem;
   line-height: 1.5;
@@ -737,3 +740,10 @@ button.select-trigger:hover:not(:disabled) { background: #f5fafc; border-color: 
 .add-piece-row .note { margin: 0; }
 button.small { padding: 4px 10px; font-size: 0.875rem; }
 .fullsd-icon { color: #0b5fff; flex: none; }
+.skills { display: grid; grid-template-columns: 240px 1fr; gap: 20px; }
+.skills aside { display: flex; flex-direction: column; gap: 8px; }
+.skills aside > button { text-align: left; background: #f5f9fb; color: #142b3b; border: 1px solid #d8e3e9; }
+.skills aside > button.active { background: #142b3b; color: white; }
+.skills aside form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.skills-editor .tiptap { min-height: 360px; border: 1px solid #a8bcc8; border-radius: 8px; padding: 14px; background: #f5f9fb; outline: none; }
+.skills-main .actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }

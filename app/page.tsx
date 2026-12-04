@@ -17,6 +17,8 @@ import LiveStatus from "./live-status";
 import JobProgress from "./job-progress";
 import WorkshopPreferences from "./workshop-preferences";
 import SoftwareRequirements from "./software-requirements";
+import SkillsEditor from "./skills-editor";
+import { listSkills } from "../lib/skills";
 import { jobViews, matchesHistory } from "../lib/job-view";
 import { pieceLabel, taskKey } from "../lib/local-search";
 export const dynamic = "force-dynamic";
@@ -112,6 +114,7 @@ export default async function Page({
   const accountsTab = tab === "accounts";
   const claudeTab = tab === "claude";
   const pairingTab = tab === "pairing";
+  const skillsTab = tab === "skills";
   const [code, ready, queue, accounts, loggedIn, agents] = await Promise.all([
     pairingCode(),
     workerAlive(),
@@ -170,7 +173,9 @@ export default async function Page({
         </span>
       </header>
       <section className="intro">
-        <h1>Furnizorii tăi. Căutări pe calculatorul tău.</h1>
+        <h1 className="title-red">
+          Furnizorii tăi. Căutări pe calculatorul tău.
+        </h1>
         <p>
           Lasă această aplicație pornită. Selectează piesele în FullSD și apasă
           „Începe căutarea”. Poți închide pagina din browser după ce cererea a
@@ -185,7 +190,8 @@ export default async function Page({
             claudeTab ||
             pairingTab ||
             preferencesTab ||
-            softwareTab
+            softwareTab ||
+            skillsTab
               ? ""
               : "active"
           }
@@ -210,8 +216,16 @@ export default async function Page({
         <Link href="/?tab=software" className={softwareTab ? "active" : ""}>
           Cerințe soft
         </Link>
+        <Link href="/?tab=skills" className={skillsTab ? "active" : ""}>
+          Skilluri
+        </Link>
       </nav>
-      {softwareTab ? (
+      {skillsTab ? (
+        <section className="card">
+          <h2>Skilluri</h2>
+          <SkillsEditor code={code} initial={await listSkills()} />
+        </section>
+      ) : softwareTab ? (
         <SoftwareRequirements code={code} claudeReady={loggedIn} />
       ) : preferencesTab ? (
         <WorkshopPreferences suppliers={accounts} />
