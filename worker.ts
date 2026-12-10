@@ -62,7 +62,7 @@ try {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
-  await unlink(lockPath);
+  await unlink(lockPath).catch(() => undefined);
 } catch (error) {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
@@ -387,5 +387,5 @@ try {
 } finally {
   clearInterval(heartbeat);
   await unlink(heartbeatPath).catch(() => undefined);
-  await unlink(lockPath);
+  await unlink(lockPath).catch(() => undefined);
 }
