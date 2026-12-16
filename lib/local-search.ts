@@ -1,3 +1,4 @@
+import type { SoloSelection } from "./solocatalog-types";
 import { randomUUID } from "node:crypto";
 import type { LocalJob } from "./store";
 // Searches started from this app. The worker asks `localCall` instead of FullSD, so the
@@ -24,7 +25,25 @@ export const localTasks = (details: Details, sites: string[]) => {
     return true;
   });
 };
-export interface LocalPiece { pieceName: string; code: string; brand: string; vin: string; }
+export interface LocalPiece { pieceName: string; code: string; brand: string; vin: string; identification?: SoloSelection; }
+function identification(value: unknown, piece: LocalPiece): SoloSelection | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value) || JSON.stringify(value).length > 16000) throw new Error("INVALID_REQUEST");
+  const data = value as Record<string, unknown>;
+  const field = (name: string, limit = 500) => { const val = data[name] ?? ""; if (typeof val !== "string" || val.length > limit) throw new Error("INVALID_REQUEST"); return val; };
+  if (data.source !== "solocatalog" || field("vin").toUpperCase() !== piece.vin.toUpperCase() || field("code") !== piece.code) return undefined;
+  if (!["vin-confirmed", "catalogue-candidate"].includes(String(data.fitment)) || !Array.isArray(data.conditions) || data.conditions.length > 30) throw new Error("INVALID_REQUEST");
+  const capturedAt = field("capturedAt", 40); if (!Number.isFinite(Date.parse(capturedAt))) throw new Error("INVALID_REQUEST");
+  return { source: "solocatalog", vin: field("vin", 17), code: field("code", 150), nameOriginal: field("nameOriginal", 200), nameRo: field("nameRo", 200),
+    figure: field("figure", 100), callout: field("callout", 80), quantity: field("quantity", 80), notes: field("notes", 4000), notesRo: field("notesRo", 4000),
+    productionStart: field("productionStart", 80), productionEnd: field("productionEnd", 80), conditionCode: field("conditionCode", 500), release: field("release", 100), capturedAt,
+    fitment: data.fitment as SoloSelection["fitment"], conditions: data.conditions.map((value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("INVALID_REQUEST");
+      const c = value as Record<string, unknown>; if (typeof c.label !== "string" || c.label.length > 150 || typeof c.value !== "string" || c.value.length > 1000) throw new Error("INVALID_REQUEST");
+      return { label: c.label, value: c.value };
+    }),
+  };
+}
 /** Exact code first; brand qualifies name searches without changing the requested code. */
 export const localTerms = (p: LocalPiece) => [
   ...new Set([p.code.trim(), [p.pieceName.trim(), p.brand.trim()].filter(Boolean).join(" ")].filter(Boolean)),
@@ -72,7 +91,8 @@ export function parseLocalPieces(body: Record<string, unknown>): LocalPiece[] {
     };
     const item = { pieceName: field("pieceName"), code: field("code"), brand: field("brand"), vin: field("vin") };
     if (!item.pieceName && !item.code) throw new Error("INVALID_REQUEST");
-    return item;
+    const evidence = identification(row.identification, item);
+    return evidence ? { ...item, identification: evidence } : item;
   });
 }
 /** Edit only one stable piece identity; old single-piece jobs keep their original API. */
@@ -83,7 +103,7 @@ export function editLocalJob(job: LocalJob, piece: LocalPiece, pieceGuid?: strin
   const oldName = original.pieceName;
   const oldLabel = pieceLabel(original);
   const affected = job.details!.filter((d) => !pieceGuid || d.pieceGuid === pieceGuid);
-  job.details = job.details!.map((d) => pieceGuid && d.pieceGuid !== pieceGuid ? d : { ...d, ...piece, terms: localTerms(piece) });
+  job.details = job.details!.map((d) => pieceGuid && d.pieceGuid !== pieceGuid ? d : { ...d, ...piece, identification: piece.identification ?? (d.code === piece.code && d.vin === piece.vin ? d.identification : undefined), terms: localTerms(piece) });
   job.log = job.log?.map((entry) => {
     for (const detail of affected) {
       const prefix = `${oldLabel} · ${detail.siteId}: `;

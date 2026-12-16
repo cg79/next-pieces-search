@@ -12,7 +12,7 @@ npm run install:browser
 npm run dev
 ```
 
-Interfață: <http://127.0.0.1:3050> (`localhost:3050`). Procesele ascultă numai pe loopback. Pentru producție locală:
+Interfață: <http://127.0.0.1:3050> (`localhost:3050`). Procesele ascultă numai pe loopback. Dacă portul 3050 este deja folosit, pornirea se oprește înainte să atingă workerii existenți: folosește instanța pornită sau oprește-o cu Ctrl+C înainte de repornire. Pentru workerii rămași după oprirea serverului, pornirea așteaptă terminarea lor (maximum 10 secunde), fără a șterge anticipat lockurile. Pentru producție locală:
 
 ```bash
 npm run build
@@ -116,3 +116,40 @@ Instrumentele limitează accesul expus modelului, dar nu constituie un sandbox a
 **Oprește implementarea** solicită oprirea workerului; modificările deja aplicate rămân în proiect și în lista de fișiere. După un restart neașteptat, o rulare aflată în execuție este marcată ca întreruptă, pentru a evita repetarea automată a editărilor. Cerințele noi pot fi scrise în timp ce agentul lucrează; rularea păstrează textul cerinței cu care a pornit.
 
 Verificări ale integrării: teste pentru documente Tiptap, autentificare, conflicte, izolare de căi/symlinkuri, hash-uri și modificări concurente, anulare/recuperare de worker, mesaje SSE și răspunsuri întârziate. Testul real de conexiune Claude a citit README prin MCP și a primit un răspuns, cu instrumentele de scriere și verificare dezactivate; nu a modificat surse. Modificările de fișiere sunt verificate automat în directoare temporare. Documentație: [Tiptap pentru Next.js](https://tiptap.dev/docs/editor/getting-started/install/nextjs), [instrumente Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/custom-tools).
+
+
+## Identificare VIN și piese OE cu SoloCatalog
+
+În formularul **Caută acum**, secțiunea **Identificare și piese OE · SoloCatalog** oferă identificarea vehiculului și căutarea în catalog înaintea comparației de prețuri. Configurează cheia în setările secțiunii. Aceasta este salvată criptat în `.local/solocatalog-settings`, cu cheia locală existentă; browserul primește numai starea configurării, niciodată cheia salvată. Butonul de eliminare șterge copia locală, fără a revoca cheia la furnizor.
+
+1. Introdu VIN-ul de 17 caractere și apasă **Identifică VIN cu SoloCatalog**. Descrierea rezultată se copiază în câmpul Vehicul numai la alegerea operatorului.
+2. Introdu denumirea piesei în engleză sau codul OE și apasă **Caută piese OE**. Se păstrează codul original, schema, poziția și cantitatea raportată.
+3. Verifică rezultatul în catalog. **Adaugă codul** copiază piesa în lista lucrării (maximum 20); căutarea la furnizori se pornește separat prin **Caută**.
+
+Aceasta este o integrare online, nu o bază de date locală. Numai acțiunile explicite de identificare/căutare trimit VIN-ul și, pentru piese, termenul către SoloCatalog și consumă cota contului. Se afișează cota raportată în antetele răspunsului; verificarea configurării nu consumă o cerere externă. Nu există reluări automate. Schimbarea VIN-ului sau a termenului anulează/ascunde rezultatele învechite, dar o cerere deja primită de furnizor poate fi taxată.
+
+Serverul folosește exclusiv `POST https://solocatalog.com/api/v1/vin/decode` și `/lookup`, cu Bearer în antet, fără redirecturi/cache, timeout 40 secunde și răspuns limitat la 1 MiB. Ruta locală `/api/solocatalog` verifică asocierea, originea și dimensiunea cererii și nu returnează erori brute de la furnizor. Documentație oficială: <https://solocatalog.com/api>.
+
+**Limite:** o potrivire textuală este afișată drept candidat din catalog. Identificarea modelului nu confirmă toate opțiunile din fabrică, transmisia sau compatibilitatea unei piese. Ediția catalogului și intervalul de producție sunt afișate ca atare; intervalul nu devine o dată exactă de fabricație. Nu se plasează comenzi și nu se integrează automat selecția în devizul central FullSD.
+
+Verificare reală: VIN-ul BMW furnizat de operator a fost identificat drept BMW 320d N47, cod model VG91, Saloon, BMW ETK ECE, luna indicată 2007-09, catalog `bmw-etk` ediția 2020-01. Sursa nu fixează transmisia. Căutarea `brake pipe` a returnat 13 poziții textuale, inclusiv suporturi; acestea nu confirmă conducta necesară. Fluxul din browser a verificat identificarea, cota și transferul unui cod în lista locală; piesa temporară de test a fost apoi eliminată prin reîncărcarea formularului, fără căutare la furnizori sau comandă. Cele patru cereri externe de test au consumat patru unități din trial (ultima cotă raportată: 96/100).
+
+Verificări automate: `npm run test:solocatalog` (6 teste), `npm test` (82 teste), `npm run typecheck`, `npm run build` și `git diff --check` trecute. Fixture-urile reproduc răspunsurile reale cu VIN anonimizat, fără cheie; testele automate folosesc răspunsuri simulate și stocare temporară.
+
+
+### Scheme, condiții de montaj și traduceri în română
+
+Extindere verificată la 16 decembrie 2026:
+
+- **Caută scheme** folosește termenul introdus (română sau engleză), iar **Vezi schemele** permite navigarea fără termen. Pentru BMW sunt folosite rutele native VIN-scoped; pentru Toyota/Lexus rutele EPC documentate. Pentru alte surse există fallback la modurile `diagrams`/`diagram` ale `/lookup`; imaginea este afișată numai când sursa furnizează o rută suportată. Testul real din această etapă acoperă BMW, nu toate mărcile.
+- **Deschide schema** arată imaginea, pozițiile selectabile și lista completă disponibilă de repere. Pozițiile cu mai multe coduri rămân distincte în tabel. Selectarea unei poziții evidențiază reperele, fără a alege automat un cod.
+- **Date de identificare SoloCatalog** arată VIN-ul, ediția, cantitatea, notele originale/traduse, intervalele de producție, codurile și condițiile structurate furnizate în răspuns. Datele lipsă rămân neprecizate. Aceasta este aplicabilitatea piesei, nu un manual de montaj cu proceduri sau cupluri de strângere. Înregistrările suplimentare de aplicabilitate disponibile prin endpointuri specifice altor mărci nu sunt interogate automat.
+- Denumirile și notele sunt afișate în română alături de original. Dicționarul tehnic acoperă termenii frecvenți; textele necunoscute sunt traduse într-un lot limitat prin sesiunea existentă Claude Code. Dacă traducerea nu reușește, originalul este păstrat și marcat vizibil. Traducerile nu stabilesc compatibilitatea. Codurile OE nu sunt trimise traducătorului pentru reformulare; corecții incluse: haion → tailgate, cardan → propeller shaft, conductă de frână → brake pipe.
+- Codul adăugat păstrează schema, poziția, notele, condițiile, ediția și momentul identificării în lista lucrării și în istoricul local criptat. Schimbarea VIN-ului sau a codului retrage asocierea precedentă. Eliminarea ultimei piese și adăugarea ei din nou sunt posibile.
+- Imaginea este preluată de server prin POST autentificat local; cheia nu ajunge în URL sau în browser. Sunt acceptate numai legături HTTPS către SoloCatalog, sub rutele de catalog BMW/EPC, fără redirecturi, și imagini raster de maximum 10 MiB. Imaginea este afișată printr-un URL blob local. JSON rămâne limitat la 1 MiB. Contextul VIN și metadatele schemei se păstrează cel mult cinci minute într-un cache în memorie, limitat la 100 de intrări per tip, pentru a evita decodări repetate la deschiderea imaginii. Cota raportată după imagine actualizează interfața; trialul poate taxa inclusiv imaginea.
+
+Test real BMW: căutarea „conductă frână” a găsit `34_1486` (față), `34_1808` (spate) și `34_1489` (prinderi). Schema spate a furnizat o imagine PNG, poziții și 12 repere (conducte, furtunuri și accesorii). Schema prinderilor a furnizat 13 repere, inclusiv două coduri pentru poziția 04; pentru codul `34 30 6784201`, sursa indică producție până la `2015-07`. Notele și datele au fost păstrate, fără a deduce înlocuirea dintre coduri. Lista textuală veche de 13 suporturi nu este lista completă de conducte.
+
+Verificări: 96 teste automate trecute (inclusiv fixture-uri BMW cu VIN anonimizat, destinații imagini, condiții de producție, traduceri și păstrarea/retragerea asocierii), TypeScript și build de producție. Browser: identificare în română, cele trei scheme, imagine, selectarea poziției, adăugare cu dovezi și retragerea lor la editarea codului. Traducerea reală a unui termen necunoscut prin Claude Code a reușit. Testele de interfață nu au pornit căutări la furnizori și nu au plasat comenzi.
+
+La verificarea finală în browser, căutarea „conductă frână” a trimis `brake pipe` și a returnat 9 candidați textuali traduşi; răspunsul istoric de 13 rezultate este păstrat ca fixture de regresie. Salvarea și recitirea datelor de identificare dintr-o lucrare criptată au fost verificate într-un director temporar. Ultima cotă raportată după imagine: 60/100 în trial. Schema spate a rămas deschisă, fără piese temporare în listă.

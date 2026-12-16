@@ -1,3 +1,4 @@
+import type { SoloSelection } from "./solocatalog-types";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
   mkdir,
@@ -60,6 +61,7 @@ export interface LocalJob {
   /** Suppliers the operator ticked for this run; other suppliers' tasks are skipped. Unset = all. */
   sites?: string[];
   details?: {
+    identification?: SoloSelection;
     pieceGuid?: string;
     pieceName: string;
     siteId: string;
@@ -178,7 +180,7 @@ async function decryptValue<T>(encrypted: Buffer, scope: string): Promise<T> {
   ) as T;
 }
 function privatePath(name: string) {
-  if (!/^(accounts|software-requirements|[a-f0-9.-]+\.(session|auth|control|software|software-stop|software-backup|software-answer))$/.test(name))
+  if (!/^(accounts|software-requirements|solocatalog-settings|[a-f0-9.-]+\.(session|auth|control|software|software-stop|software-backup|software-answer))$/.test(name))
     throw new Error("INVALID_REQUEST");
   return path.join(dataDir, name);
 }

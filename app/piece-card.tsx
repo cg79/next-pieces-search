@@ -21,7 +21,10 @@ export interface Supplier {
   resultCount: number;
   log: Entry[];
 }
+import SoloEvidence from "./solo-evidence";
+import type { SoloSelection } from "../lib/solocatalog-types";
 interface Piece {
+  identification?: SoloSelection;
   pieceName: string;
   code: string;
   brand: string;
@@ -148,6 +151,7 @@ export default function PieceCard({
             </div>
           ))}
         </dl>
+        {piece.identification && <SoloEvidence value={piece.identification} />}
         {editable && (
           <div className="edit-row">
             <button

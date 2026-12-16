@@ -3,7 +3,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AgentToggle from "./agent-toggle";
 import Checkbox from "./checkbox";
-import AddPieceModal from "./add-piece-modal";
+import AddPieceModal, { type NewPiece } from "./add-piece-modal";
+import SoloEvidence from "./solo-evidence";
+import SoloCatalog from "./solo-catalog";
 interface Site {
   id: string;
   name: string;
@@ -23,7 +25,7 @@ export default function LocalSearchForm({
   agentReady: boolean;
 }) {
   const router = useRouter();
-    const [pieces, setPieces] = useState<{ id: string; pieceName: string; code: string; brand: string }[]>([]);
+    const [pieces, setPieces] = useState<(NewPiece & { id: string })[]>([]);
   const [context, setContext] = useState({ vin: "", vehicleLabel: "", workOrder: "" });
   const [selected, setSelected] = useState(
     sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
@@ -72,8 +74,15 @@ export default function LocalSearchForm({
   return (
     <form onSubmit={(e) => void submit(e)} className="account-form">
       <div className="piece-fields">
-        {([["vin", "VIN"], ["vehicleLabel", "Vehicul"], ["workOrder", "Lucrare / număr comandă"]] as const).map(([key, label]) => <label key={key}>{label}<input maxLength={200} value={context[key]} onChange={(e) => setContext({ ...context, [key]: e.target.value })} /></label>)}
+        {([["vin", "VIN"], ["vehicleLabel", "Vehicul"], ["workOrder", "Lucrare / număr comandă"]] as const).map(([key, label]) => <label key={key}>{label}<input maxLength={200} value={context[key]} onChange={(e) => { setContext({ ...context, [key]: e.target.value }); if (key === "vin") setPieces((rows) => rows.map((row) => ({ ...row, identification: undefined }))); }} /></label>)}
       </div>
+      <SoloCatalog code={code} vin={context.vin} selectedCodes={pieces.map((p) => p.code)} disabled={busy || pieces.length >= 20}
+        onApply={(vehicleLabel) => setContext((current) => ({ ...current, vehicleLabel }))}
+        onAdd={(piece) => {
+          if (busy || pieces.length >= 20) return false;
+          setPieces((rows) => [...rows, { ...piece, id: crypto.randomUUID() }]);
+          return true;
+        }} />
       <p className="note">O singură căutare pentru lista lucrării, până la 20 de piese. VIN-ul este context; compatibilitatea se verifică separat.</p>
       <div className="add-piece-row">
         <button type="button" className="secondary small" disabled={busy || pieces.length >= 20} onClick={() => setAdding(true)}>Adaugă piesă</button>
@@ -81,9 +90,10 @@ export default function LocalSearchForm({
       </div>
       {pieces.map((piece, index) => <fieldset className="piece-row" key={piece.id} disabled={busy}>
         <legend>Piesa {index + 1}</legend><div className="piece-fields">
-          {([["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const).map(([key, label]) => <label key={key}>{label} {index + 1}<input id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value } : row))} /></label>)}
+          {([["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const).map(([key, label]) => <label key={key}>{label} {index + 1}<input id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value, identification: key === "code" ? undefined : row.identification } : row))} /></label>)}
         </div>
-        {pieces.length > 1 && <button type="button" className="secondary" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>Elimină piesa {index + 1}</button>}
+        {piece.identification && <SoloEvidence value={piece.identification} />}
+        {<button type="button" className="secondary" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>Elimină piesa {index + 1}</button>}
       </fieldset>)}
       <AddPieceModal isOpen={adding} setIsOpen={setAdding} onAdd={(piece) => {
         if (pieces.length >= 20) return false;

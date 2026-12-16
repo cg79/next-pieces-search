@@ -747,3 +747,39 @@ button.small { padding: 4px 10px; font-size: 0.875rem; }
 .skills aside form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .skills-editor .tiptap { min-height: 360px; border: 1px solid #a8bcc8; border-radius: 8px; padding: 14px; background: #f5f9fb; outline: none; }
 .skills-main .actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+
+/* SoloCatalog identification is separate from supplier offers and ordering. */
+.solo-catalog { border: 1px solid #d8e3e9; border-radius: 12px; padding: 18px; }
+.solo-catalog h3 { margin-top: 0; }
+.solo-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
+.solo-controls label, .solo-settings label { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 180px; }
+.solo-settings { margin: 12px 0; }
+.solo-settings summary { cursor: pointer; margin-bottom: 12px; }
+.solo-vehicle { padding: 12px 0; border-top: 1px solid #d8e3e9; border-bottom: 1px solid #d8e3e9; }
+.solo-vehicle dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.solo-vehicle dt { color: #526b7a; font-size: .8125rem; }
+.solo-vehicle dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.solo-parts { width: 100%; min-width: 680px; border-collapse: collapse; font-size: .8125rem; }
+.solo-parts th, .solo-parts td { text-align: left; vertical-align: top; padding: 10px; border-bottom: 1px solid #d8e3e9; }
+.solo-parts small { display: block; margin-top: 6px; }
+
+.solo-parts small, .solo-diagrams small, .solo-diagram-detail h4 small { display: block; font-weight: normal; color: #52616b; margin-top: .3rem; }
+.solo-diagrams { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .6rem; list-style: none; padding: 0; max-height: 28rem; overflow: auto; }
+.solo-diagrams button { width: 100%; text-align: left; height: 100%; }
+.solo-diagram-detail { margin-top: 1rem; border-top: 1px solid #cad6db; padding-top: 1rem; }
+.solo-drawing { position: relative; width: 100%; max-width: 1000px; margin: 1rem auto; background: white; border: 1px solid #d5dfe5; }
+.solo-drawing img { display: block; width: 100%; height: auto; }
+.solo-drawing .solo-callout { position: absolute; transform: translate(-50%, -50%); border: 1px solid #355968; border-radius: 50%; min-width: 1.8rem; min-height: 1.8rem; padding: .2rem; background: #fffffff0; color: #153e4c; font-size: .75rem; cursor: pointer; }
+.solo-drawing .solo-callout.active { background: #ffe497; color: #302000; outline: 3px solid #9a6b00; z-index: 1; }
+.solo-selected { background: #fff3cc; }
+.solo-evidence { margin: .6rem 0; font-size: .9rem; overflow-wrap: anywhere; }
+.solo-evidence summary { cursor: pointer; }
+.solo-evidence dl { display: block; }
+.solo-evidence dl > div { margin: .5rem 0; }
+.solo-evidence dd { margin: .2rem 0; white-space: pre-wrap; }
+
+.solo-parts { table-layout: fixed; min-width: 800px; }
+.solo-parts th:nth-child(1) { width: 22%; }
+.solo-parts th:nth-child(2) { width: 18%; }
+.solo-parts th:nth-child(3) { width: 44%; }
+.solo-parts th:nth-child(4) { width: 16%; }

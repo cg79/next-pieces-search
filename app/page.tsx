@@ -386,6 +386,7 @@ export default async function Page({
                               fullsd={!job.local}
                               offers={offers}
                               piece={{
+                                identification: group.identification,
                                 pieceName: group.pieceName,
                                 code: group.code,
                                 brand: group.brand,

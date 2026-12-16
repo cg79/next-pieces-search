@@ -4,7 +4,7 @@ import Checkbox from "./checkbox";
 import ModalDlg from "./modal-dlg";
 const FIELDS = [["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const;
 const empty = { pieceName: "", code: "", brand: "" };
-export type NewPiece = typeof empty;
+export type NewPiece = typeof empty & { identification?: import("../lib/solocatalog-types").SoloSelection };
 // "Adaugă piesă" dialog. "Rămâi deschis" keeps it open with cleared fields for the next piece.
 export default function AddPieceModal({ isOpen, setIsOpen, onAdd }: { isOpen: boolean; setIsOpen: (open: boolean) => void; onAdd: (piece: NewPiece) => boolean }) {
   const [draft, setDraft] = useState(empty);

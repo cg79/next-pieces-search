@@ -14,7 +14,8 @@
     "install:browser": "playwright install chromium",
     "test": "node --import tsx --test tests/*.test.ts",
     "chrome": "open -na \"Google Chrome\" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --user-data-dir=\"$HOME/.parts-chrome\"",
-    "software-worker": "tsx --tsconfig tsconfig.json software-worker.ts"
+    "software-worker": "tsx --tsconfig tsconfig.json software-worker.ts",
+    "test:solocatalog": "node --import tsx --test tests/solocatalog.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",

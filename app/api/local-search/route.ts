@@ -21,7 +21,7 @@ export async function POST(request: Request) {
         { error: "NOT_AUTHORIZED" },
         { status: 403, headers },
       );
-    const body = (await readBoundedJson(request, 32768)) as Record<
+    const body = (await readBoundedJson(request, 524288)) as Record<
       string,
       unknown
     >;
