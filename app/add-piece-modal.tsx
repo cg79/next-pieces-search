@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Checkbox from "./checkbox";
 import ModalDlg from "./modal-dlg";
-const FIELDS = [["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const;
+const FIELDS = [["pieceName", "Piesă"], ["code", "Cod"]] as const;
 const empty = { pieceName: "", code: "", brand: "" };
 export type NewPiece = typeof empty & { identification?: import("../lib/solocatalog-types").SoloSelection };
 // "Adaugă piesă" dialog. "Rămâi deschis" keeps it open with cleared fields for the next piece.
@@ -13,7 +13,7 @@ export default function AddPieceModal({ isOpen, setIsOpen, onAdd }: { isOpen: bo
   const valid = !!(draft.pieceName.trim() || draft.code.trim());
   async function accept() {
     if (!valid) return false;
-    if (!onAdd({ pieceName: draft.pieceName.trim(), code: draft.code.trim(), brand: draft.brand.trim() })) {
+    if (!onAdd({ pieceName: draft.pieceName.trim(), code: draft.code.trim(), brand: "" })) {
       setError("Ai atins limita de 20 de piese.");
       return false;
     }

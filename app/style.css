@@ -578,9 +578,11 @@ select { max-width: 100%; padding: 10px; color: #142b3b; background: white; bord
 .supplier-details { margin: 18px 0; }
 summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
 .quote-summary, .job-progress { padding: 18px; background: #f3f8fa; border: 1px solid #d8e3e9; border-radius: 12px; margin: 16px 0; }
-.piece-row { border: 1px solid #d8e3e9; border-radius: 10px; padding: 16px; margin: 12px 0; min-width: 0; }
-.piece-row legend { font-weight: 600; }
-.piece-row > button { margin-top: 10px; }
+.piece-row { border: 0; padding: 0; margin: 4px 0; min-width: 0; }
+.piece-line { display: flex; align-items: center; gap: 8px; }
+.piece-line input { flex: 1; min-width: 0; }
+.piece-no { font-weight: 600; min-width: 1.5em; }
+button.icon-button { padding: 6px; line-height: 0; flex: none; }
 .history-search { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
 .history-search label { flex: 1; min-width: 200px; }
 .history-search input { margin-top: 8px; }
@@ -783,3 +785,7 @@ button.small { padding: 4px 10px; font-size: 0.875rem; }
 .solo-parts th:nth-child(2) { width: 18%; }
 .solo-parts th:nth-child(3) { width: 44%; }
 .solo-parts th:nth-child(4) { width: 16%; }
+
+.vin-line { display: flex; align-items: end; gap: 8px; }
+.vin-line label { flex: 1; min-width: 0; }
+.solo-catalog:empty { display: none; }

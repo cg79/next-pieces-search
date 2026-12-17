@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { SoloDecodeResult, SoloSearchResult, SoloUsage, SoloPart, SoloDiagramsResult, SoloDiagramResult, SoloSelection } from "../lib/solocatalog-types";
 import type { NewPiece } from "./add-piece-modal";
 import SoloEvidence from "./solo-evidence";
-const messages: Record<string, string> = {
+export const messages: Record<string, string> = {
   INVALID_VIN: "Introdu un VIN de 17 caractere, fără I, O sau Q.", INVALID_PART_QUERY: "Introdu denumirea sau codul piesei (maximum 80 de caractere).",
   INVALID_DIAGRAM: "Schema selectată nu este validă.", INVALID_API_KEY: "Verifică formatul cheii SoloCatalog.", SOLO_NOT_CONFIGURED: "Configurează cheia SoloCatalog pentru acest calculator.",
   SOLO_AUTH_FAILED: "SoloCatalog a respins cheia. Verifică dacă este activă.", SOLO_QUOTA_EXHAUSTED: "Cota SoloCatalog este epuizată sau este necesar un abonament activ.",
@@ -15,16 +16,23 @@ const messages: Record<string, string> = {
 function Bilingual({ original, romanian }: { original: string; romanian?: string }) {
   return <>{romanian || original}{romanian && romanian !== original ? <small>Original: {original}</small> : !romanian && original ? <small>Text original · traducere indisponibilă</small> : null}</>;
 }
-export default function SoloCatalog({ code, vin, onApply, onAdd, selectedCodes = [], disabled = false }: {
-  code: string; vin: string; onApply: (label: string) => void; onAdd: (piece: NewPiece) => boolean; selectedCodes?: string[]; disabled?: boolean;
+export function soloEvidence(vin: string, part: SoloPart, release: string, capturedAt: string): SoloSelection {
+  return { source: "solocatalog", vin: vin.trim().toUpperCase(), code: part.code, nameOriginal: part.name, nameRo: part.nameRo || "", figure: part.figure,
+    callout: part.callout, quantity: part.quantity, notes: part.remark, notesRo: part.notesRo || "", productionStart: part.productionStart || "", productionEnd: part.productionEnd || "",
+    conditionCode: part.conditionCode || "", conditions: part.conditions || [], fitment: part.fitment, release, capturedAt };
+}
+export default function SoloCatalog({ code, vin, mode, onAdd, selectedCodes = [], disabled = false, query = "" }: {
+  code: string; vin: string; mode: "vin" | "parts"; onAdd?: (piece: NewPiece) => boolean; selectedCodes?: string[]; disabled?: boolean; query?: string;
 }) {
-  const [configured, setConfigured] = useState<boolean | null>(null), [apiKey, setApiKey] = useState(""), [query, setQuery] = useState("");
+  const [configured, setConfigured] = useState<boolean | null>(null), [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [decoded, setDecoded] = useState<SoloDecodeResult | null>(null), [search, setSearch] = useState<SoloSearchResult | null>(null);
   const [diagrams, setDiagrams] = useState<SoloDiagramsResult | null>(null), [diagram, setDiagram] = useState<SoloDiagramResult | null>(null);
   const [image, setImage] = useState(""), [imageError, setImageError] = useState(""), [position, setPosition] = useState("");
   const [quota, setQuota] = useState<SoloUsage | null>(null);
   const added = selectedCodes;
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById("vin-actions")), []);
   const active = useRef<{ controller: AbortController; action: string } | null>(null);
   async function response(body: Record<string, unknown>, signal?: AbortSignal) {
     const result = await fetch("/api/solocatalog", { method: "POST", credentials: "omit", signal, headers: { "Content-Type": "application/json", "X-Parts-Local-Code": code }, body: JSON.stringify(body) });
@@ -80,12 +88,10 @@ export default function SoloCatalog({ code, vin, onApply, onAdd, selectedCodes =
     finally { if (active.current?.controller === controller && !controller.signal.aborted) setBusy(null); }
   }
   function evidence(part: SoloPart, source?: SoloDiagramResult): SoloSelection {
-    return { source: "solocatalog", vin: vin.trim().toUpperCase(), code: part.code, nameOriginal: part.name, nameRo: part.nameRo || "", figure: part.figure,
-      callout: part.callout, quantity: part.quantity, notes: part.remark, notesRo: part.notesRo || "", productionStart: part.productionStart || "", productionEnd: part.productionEnd || "",
-      conditionCode: part.conditionCode || "", conditions: part.conditions || [], fitment: part.fitment, release: source?.release || decoded?.vehicle.catalogueRelease || "", capturedAt: source?.fetchedAt || search?.fetchedAt || new Date().toISOString() };
+    return soloEvidence(vin, part, source?.release || decoded?.vehicle.catalogueRelease || "", source?.fetchedAt || search?.fetchedAt || new Date().toISOString());
   }
   function add(part: SoloPart, source?: SoloDiagramResult) {
-    if (onAdd({ pieceName: part.nameRo || part.name, code: part.code, brand: "", identification: evidence(part, source) })) {
+    if (onAdd?.({ pieceName: part.nameRo || part.name, code: part.code, brand: "", identification: evidence(part, source) })) {
       setNotice(`Codul ${part.code} a fost adăugat cu schema, poziția și condițiile sursei.`);
     } else setError("Ai atins limita de 20 de piese.");
   }
@@ -104,22 +110,25 @@ export default function SoloCatalog({ code, vin, onApply, onAdd, selectedCodes =
     ["Piață", vehicle.market], ["Transmisie", vehicle.transmission === "Automatic or manual (not fixed by the ETK vehicle type)" ? "Automată sau manuală; tipul ETK nu stabilește transmisia." : vehicle.transmission],
     ["Lună producție indicată", vehicle.productionMonth], ["Interval producție indicat", [vehicle.productionStart, vehicle.productionEnd].filter(Boolean).join(" – ")], ["Poziție volan", vehicle.steering === "L" ? "Stânga (L)" : vehicle.steering], ["Sursă catalog", vehicle.source], ["Ediție catalog", vehicle.catalogueRelease]].filter(([, value]) => value) : [];
   return <section className="solo-catalog" aria-label="Identificare și piese OE SoloCatalog" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
-    <h3>Identificare și piese OE · SoloCatalog</h3>
+    {mode === "vin" && <>
+    <h3>Identificare VIN · SoloCatalog</h3>
     <p className="note">Acțiunile trimit VIN-ul și termenul către SoloCatalog și consumă cota contului. Traducerile necunoscute folosesc Claude Code; trimitem numai textele de tradus. Originalele rămân disponibile. Nu se plasează comenzi.</p>
     <details className="solo-settings"><summary>{configured ? "Cheie configurată · modifică setările" : configured === null ? "Se verifică configurarea…" : "Configurează cheia SoloCatalog"}</summary>
       <label>Cheie API SoloCatalog<input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} maxLength={220} placeholder="Introdu o cheie nouă pentru salvare" /></label>
       <div className="solo-controls"><button type="button" className="secondary small" disabled={!!busy || !apiKey.trim()} onClick={() => void run("configure")}>Salvează cheia</button>{configured && <button type="button" className="secondary small" disabled={!!busy} onClick={() => void run("disconnect")}>Elimină cheia locală</button>}</div>
       <p className="note">Cheia rămâne criptată local și este folosită numai de server.</p></details>
     <div className="solo-controls"><button type="button" className="secondary" disabled={!!busy || !configured || !vin.trim()} onClick={() => void run("decode")}>{busy === "decode" ? "Se identifică…" : "Identifică VIN cu SoloCatalog"}</button></div>
-    {quota && <p className="note">Cotă raportată{quota.plan ? ` (${quota.plan})` : ""}: {quota.remaining ?? "?"} / {quota.limit ?? "?"} rămase · ultima cerere: {quota.charged ?? "?"} unități. Unele acțiuni folosesc mai multe cereri; contorizarea diferă între trial și abonamente.</p>}
     {vehicle && <div className="solo-vehicle" aria-live="polite"><dl>{fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       <details><summary>Identificare originală a sursei</summary><p>{vehicle.transmission}</p><p>{vehicle.specificationStatus} · {vehicle.catalogueResolutionStatus}</p></details>
-      <p className="note">Identificarea nu confirmă toate opțiunile din fabrică. Intervalul de producție nu este o dată exactă de fabricație.</p><button type="button" className="secondary small" onClick={() => onApply(label)}>Folosește „{label}” în câmpul Vehicul</button></div>}
-    <div className="solo-controls"><label>Piesă OE — denumire sau cod<input value={query} onChange={(e) => setQuery(e.target.value)} maxLength={80} placeholder="De exemplu: conductă frână" /></label>
-      <button type="button" className="secondary" disabled={!!busy || !configured || !vin.trim() || !query.trim()} onClick={() => void run("search")}>{busy === "search" ? "Se caută…" : "Caută piese OE"}</button>
-      <button type="button" className="secondary" disabled={!!busy || !configured || !vin.trim()} onClick={() => void run("diagrams")}>{busy === "diagrams" ? "Se încarcă schemele…" : query.trim() ? "Caută scheme" : "Vezi schemele"}</button></div>
-    <p className="note">Poți scrie în română sau engleză. Codurile OE sunt păstrate exact. Verifică schema și condițiile: o potrivire după denumire poate fi un suport sau accesoriu.</p>
+      <p className="note">Identificarea nu confirmă toate opțiunile din fabrică. Intervalul de producție nu este o dată exactă de fabricație.</p></div>}
+    </>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {quota && <p className="note">Cotă raportată{quota.plan ? ` (${quota.plan})` : ""}: {quota.remaining ?? "?"} / {quota.limit ?? "?"} rămase · ultima cerere: {quota.charged ?? "?"} unități. Unele acțiuni folosesc mai multe cereri; contorizarea diferă între trial și abonamente.</p>}
+    {mode === "parts" && <>
+    {slot && createPortal(
+      <button type="button" className="secondary" disabled={!!busy || !configured || !vin.trim()} onClick={() => void run("diagrams")}>{busy === "diagrams" ? "Se încarcă schemele…" : query.trim() ? "Caută scheme" : "Vezi schemele"}</button>,
+      slot)}
+    {configured === false && <p className="note">Configurează cheia SoloCatalog în tabul „VIN”.</p>}
     {diagrams && <div aria-live="polite"><h4>Scheme găsite: {diagrams.total}{diagrams.total > diagrams.diagrams.length ? ` · afișate ${diagrams.diagrams.length}; restrânge termenul` : ""}</h4>
       <ul className="solo-diagrams">{diagrams.diagrams.map((d) => <li key={d.id}><button type="button" className="secondary" disabled={!!busy} onClick={() => void run("diagram", d.id)}><Bilingual original={d.name} romanian={d.nameRo} /> · {d.id}</button></li>)}</ul>{!diagrams.total && <p>Nu am găsit scheme pentru acest termen. Încearcă un termen mai general.</p>}</div>}
     {busy === "diagram" && <p role="status">Se încarcă schema și traducerile…</p>}
@@ -130,8 +139,7 @@ export default function SoloCatalog({ code, vin, onApply, onAdd, selectedCodes =
       {position && <p>Poziția evidențiată: {position} <button type="button" className="secondary small" onClick={() => setPosition("")}>Arată toate pozițiile</button></p>}
       {table(diagram.parts, diagram)}{!diagram.parts.length && <p>Schema nu conține repere disponibile.</p>}
     </div>}
-    {search && <div aria-live="polite"><h4>{search.total} rezultate pentru „{search.query}”</h4>{search.translatedQuery && search.translatedQuery !== search.query && <p className="note">Termen trimis catalogului: {search.translatedQuery}</p>}
-      <p className="note">„Candidat din catalog” necesită verificare. Deschide schema înainte să alegi piesa; lista completă poate avea condiții suplimentare.</p>{table(search.parts)}{!search.parts.length && <p>Nu am găsit piese. Încearcă și căutarea în scheme.</p>}</div>}
     {(vehicle || search || diagram) && <p><a href={`https://solocatalog.com/?vin=${encodeURIComponent(vin.trim().toUpperCase())}`} target="_blank" rel="noreferrer">Deschide catalogul SoloCatalog pentru verificare</a></p>}
+    </>}
   </section>;
 }

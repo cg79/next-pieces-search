@@ -34,7 +34,10 @@ async function login(page: Page): Promise<void> {
     );
   }
 
-  await page.goto(BASE_URL, { waitUntil: "networkidle", timeout: 30000 });
+  // Re-navigating restarts Cloudflare's check, so only load the page if the form is not there yet.
+  if (!(await page.locator('input[name="username"]').count()))
+    await page.goto(BASE_URL, { waitUntil: "networkidle", timeout: 30000 });
+  await page.locator('input[name="username"]').first().waitFor({ timeout: 30000 });
   await page.fill('input[name="username"]', username);
   await page.fill('input[name="password"]', password);
 
@@ -130,4 +133,4 @@ async function ensureAuthenticated(page: Page): Promise<void> {
   }
 }
 
-export { getAuthenticatedPage, ensureAuthenticated, BASE_URL };
+export { login, getAuthenticatedPage, ensureAuthenticated, BASE_URL };

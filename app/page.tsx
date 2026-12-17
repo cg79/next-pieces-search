@@ -18,6 +18,7 @@ import JobProgress from "./job-progress";
 import WorkshopPreferences from "./workshop-preferences";
 import SoftwareRequirements from "./software-requirements";
 import SkillsEditor from "./skills-editor";
+import VinTab from "./vin-tab";
 import { listSkills } from "../lib/skills";
 import { jobViews, matchesHistory } from "../lib/job-view";
 import { pieceLabel, taskKey } from "../lib/local-search";
@@ -115,6 +116,7 @@ export default async function Page({
   const claudeTab = tab === "claude";
   const pairingTab = tab === "pairing";
   const skillsTab = tab === "skills";
+  const vinTab = tab === "vin";
   const [code, ready, queue, accounts, loggedIn, agents] = await Promise.all([
     pairingCode(),
     workerAlive(),
@@ -191,7 +193,8 @@ export default async function Page({
             pairingTab ||
             preferencesTab ||
             softwareTab ||
-            skillsTab
+            skillsTab ||
+            vinTab
               ? ""
               : "active"
           }
@@ -219,8 +222,13 @@ export default async function Page({
         <Link href="/?tab=skills" className={skillsTab ? "active" : ""}>
           Skilluri
         </Link>
+        <Link href="/?tab=vin" className={vinTab ? "active" : ""}>
+          VIN
+        </Link>
       </nav>
-      {skillsTab ? (
+      {vinTab ? (
+        <VinTab code={code} />
+      ) : skillsTab ? (
         <section className="card">
           <h2>Skilluri</h2>
           <SkillsEditor code={code} initial={await listSkills()} />
@@ -450,21 +458,19 @@ export default async function Page({
                                 )
                               }
                               remove={
-                                <div className="job-actions">
-                                  <DeleteSearchButton
-                                    runGuid={job.runGuid}
-                                    code={code}
-                                    disabled={
-                                      !(
-                                        ["finished", "blocked"].includes(
-                                          job.state,
-                                        ) ||
-                                        (job.state === "queued" &&
-                                          job.started === false)
-                                      )
-                                    }
-                                  />
-                                </div>
+                                <DeleteSearchButton
+                                  runGuid={job.runGuid}
+                                  code={code}
+                                  disabled={
+                                    !(
+                                      ["finished", "blocked"].includes(
+                                        job.state,
+                                      ) ||
+                                      (job.state === "queued" &&
+                                        job.started === false)
+                                    )
+                                  }
+                                />
                               }
                               busy={["running", "awaiting_auth"].includes(
                                 job.state,

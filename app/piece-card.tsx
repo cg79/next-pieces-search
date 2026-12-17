@@ -134,6 +134,7 @@ export default function PieceCard({
             {offers.length === 1 ? "1 ofertă" : `${offers.length} oferte`}
           </strong>
           {status && <> · {status}</>}
+          {remove && <span onClick={(e) => e.preventDefault()}>{remove}</span>}
         </>
       }
       title={
@@ -225,7 +226,6 @@ export default function PieceCard({
           </Tabs>
         </Collapse>
         {actions}
-        {remove}
         <ModalDlg
           title={`Editează: ${piece.pieceName || piece.code}`}
           isOpen={editing}

@@ -53,6 +53,8 @@ async function login(page: Page): Promise<void> {
     .waitForLoadState("networkidle", { timeout: 30000 })
     .catch(() => undefined);
 
+  // The catalog domain sits behind Cloudflare's check; give it time to finish.
+  await page.locator("#tp_articlesearch_txt_art_direkt").waitFor({ state: "attached", timeout: 30000 }).catch(() => undefined);
   if (!(await isAuthenticated(page))) {
     throw new Error(
       `webcat login failed — search form not found after login (url: ${page.url()})`,
@@ -99,4 +101,4 @@ async function ensureAuthenticated(page: Page): Promise<void> {
   }
 }
 
-export { getAuthenticatedPage, ensureAuthenticated, LOGIN_URL };
+export { login, getAuthenticatedPage, ensureAuthenticated, LOGIN_URL };

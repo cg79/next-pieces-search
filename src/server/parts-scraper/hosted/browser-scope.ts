@@ -35,6 +35,8 @@ interface BrowserOptions {
   ) => Promise<void>;
   onReady: () => Promise<void>;
   onSession: (session: Omit<SavedSession, "expiresAt">) => Promise<void>;
+  /** Optional automatic sign-in with the stored credentials, tried before waiting for the operator. */
+  login?: (page: Page) => Promise<void>;
   /** Loopback DevTools URL of the operator's Chrome (e.g. http://127.0.0.1:9222). */
   cdpUrl?: string;
   onNotice?: (message: string) => Promise<void>;
@@ -166,7 +168,9 @@ async function createPage(
     const request = route.request();
     if (
       request.isNavigationRequest() &&
-      !isAllowedSupplierUrl(scope.siteId, request.url(), scope.supplierUrl)
+      !isAllowedSupplierUrl(scope.siteId, request.url(), scope.supplierUrl) &&
+      // Cloudflare's "verify you are not a bot" frame; without it suppliers behind it never load.
+      new URL(request.url()).hostname !== "challenges.cloudflare.com"
     )
       await route.abort();
     else await route.continue();
@@ -343,6 +347,17 @@ export async function withHostedBrowser<T>(
           });
         }
         ready = await catalogReady(page, scope.siteId, 1500, scope.supplierUrl);
+        if (!ready && !scope.attached && options.login && scope.username && scope.password) {
+          // Try the stored credentials first; the operator wait below is the fallback
+          // (captcha, device check, wrong password, custom suppliers without an adapter).
+          try {
+            await options.login(page);
+            ready = await catalogReady(page, scope.siteId, 15_000, scope.supplierUrl);
+            if (ready) await options.onNotice?.("autentificare automată reușită.");
+          } catch {
+            if (scope.stopped) throw new Error("SEARCH_ABORTED");
+          }
+        }
         if (!ready) {
           const deadline = Date.now() + AUTHENTICATION_TIMEOUT_MS;
           const authController = new AbortController();

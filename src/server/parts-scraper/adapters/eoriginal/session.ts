@@ -35,9 +35,18 @@ async function login(page: Page): Promise<void> {
     waitUntil: "domcontentloaded",
     timeout: 30000,
   });
+  // reCAPTCHA cannot be solved automatically: fail fast so the operator signs in instead.
+  const captcha = await page.locator('iframe[src*="recaptcha"]').first()
+    .waitFor({ state: "attached", timeout: 5000 }).then(() => true, () => false);
+  if (captcha)
+    throw new Error("eoriginal login needs a reCAPTCHA — operator sign-in required");
   await page.fill('input[name="username"]', username);
   await page.fill('input[name="password"]', password);
   await page.click('button[type="submit"]');
+  // The login is an SPA: networkidle fires while the spinner is still on /login.
+  await page
+    .waitForURL((url) => !url.href.includes("login"), { timeout: 20000 })
+    .catch(() => undefined);
   await page
     .waitForLoadState("networkidle", { timeout: 30000 })
     .catch(() => undefined);
@@ -109,4 +118,4 @@ async function ensureAuthenticated(page: Page): Promise<void> {
   }
 }
 
-export { getAuthenticatedPage, ensureAuthenticated, BASE_URL };
+export { login, getAuthenticatedPage, ensureAuthenticated, BASE_URL };

@@ -5,7 +5,8 @@ import AgentToggle from "./agent-toggle";
 import Checkbox from "./checkbox";
 import AddPieceModal, { type NewPiece } from "./add-piece-modal";
 import SoloEvidence from "./solo-evidence";
-import SoloCatalog from "./solo-catalog";
+import SoloCatalog, { messages, soloEvidence } from "./solo-catalog";
+import type { SoloSearchResult } from "../lib/solocatalog-types";
 interface Site {
   id: string;
   name: string;
@@ -26,7 +27,7 @@ export default function LocalSearchForm({
 }) {
   const router = useRouter();
     const [pieces, setPieces] = useState<(NewPiece & { id: string })[]>([]);
-  const [context, setContext] = useState({ vin: "", vehicleLabel: "", workOrder: "" });
+  const [context, setContext] = useState({ vin: "" });
   const [selected, setSelected] = useState(
     sites.filter((site) => site.ready && (!site.aiOnly || false)).map((site) => site.id),
   );
@@ -38,8 +39,33 @@ export default function LocalSearchForm({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    const invalid = pieces.find((p) => !p.pieceName.trim() && !p.code.trim());
+    let list = pieces;
+    // Pieces that already have an OE code skip the catalog; name-only pieces are resolved
+    // to OE codes through the VIN (when there is one), otherwise suppliers are searched by name.
+    if (context.vin.trim() && pieces.some((p) => !p.code.trim() && p.pieceName.trim())) {
+      setBusy(true);
+      try {
+        list = [];
+        for (const piece of pieces) {
+          if (piece.code.trim() || !piece.pieceName.trim()) { list.push(piece); continue; }
+          const res = await fetch("/api/solocatalog", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", "X-Parts-Local-Code": code }, body: JSON.stringify({ action: "search", vin: context.vin, query: piece.pieceName }) });
+          const data = await res.json();
+          if (!res.ok) throw new Error(messages[data.error] ?? "Căutarea în catalog a eșuat.");
+          // ponytail: first 5 distinct OE codes per name; raise or add a picker if the top hits are often wrong
+          const found = [...new Map((data as SoloSearchResult).parts.map((part) => [part.code, part])).values()].slice(0, 5)
+            .map((part) => ({ pieceName: part.nameRo || part.name, code: part.code, brand: "", identification: soloEvidence(context.vin, part, "", data.fetchedAt), id: crypto.randomUUID() }));
+          list.push(...(found.length ? found : [piece]));
+        }
+        list = list.slice(0, 20);
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "Căutarea în catalog a eșuat.");
+        setBusy(false);
+        return;
+      }
+    }
+    const invalid = list.find((p) => !p.pieceName.trim() && !p.code.trim());
     if (invalid) {
+      setBusy(false);
       setError("Completează denumirea sau codul pentru fiecare piesă.");
       document.getElementById(`piece-name-${invalid.id}`)?.focus();
       return;
@@ -53,7 +79,7 @@ export default function LocalSearchForm({
           "Content-Type": "application/json",
           "X-Parts-Local-Code": code,
         },
-        body: JSON.stringify({ ...context, pieces: pieces.map(({ id: _id, ...piece }) => piece), sites: selected, useAiAgent, dismantlersFirst }),
+        body: JSON.stringify({ ...context, pieces: list.map(({ id: _id, ...piece }) => piece), sites: selected, useAiAgent, dismantlersFirst }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { error?: string };
@@ -74,26 +100,27 @@ export default function LocalSearchForm({
   return (
     <form onSubmit={(e) => void submit(e)} className="account-form">
       <div className="piece-fields">
-        {([["vin", "VIN"], ["vehicleLabel", "Vehicul"], ["workOrder", "Lucrare / număr comandă"]] as const).map(([key, label]) => <label key={key}>{label}<input maxLength={200} value={context[key]} onChange={(e) => { setContext({ ...context, [key]: e.target.value }); if (key === "vin") setPieces((rows) => rows.map((row) => ({ ...row, identification: undefined }))); }} /></label>)}
+        <div className="vin-line"><label>VIN<input maxLength={200} value={context.vin} onChange={(e) => { setContext({ ...context, vin: e.target.value }); setPieces((rows) => rows.map((row) => ({ ...row, identification: undefined }))); }} /></label><span id="vin-actions" /></div>
       </div>
-      <SoloCatalog code={code} vin={context.vin} selectedCodes={pieces.map((p) => p.code)} disabled={busy || pieces.length >= 20}
-        onApply={(vehicleLabel) => setContext((current) => ({ ...current, vehicleLabel }))}
+      <div className="add-piece-row">
+        <button type="button" className="secondary small" disabled={busy || pieces.length >= 20} onClick={() => setAdding(true)}>Adaugă piesă</button>
+        {!pieces.length && <span className="note">Nicio piesă adăugată. Folosește „Adaugă piesă”.</span>}
+      </div>
+      <SoloCatalog mode="parts" code={code} vin={context.vin} selectedCodes={pieces.map((p) => p.code)} disabled={busy || pieces.length >= 20}
         onAdd={(piece) => {
           if (busy || pieces.length >= 20) return false;
           setPieces((rows) => [...rows, { ...piece, id: crypto.randomUUID() }]);
           return true;
         }} />
-      <p className="note">O singură căutare pentru lista lucrării, până la 20 de piese. VIN-ul este context; compatibilitatea se verifică separat.</p>
-      <div className="add-piece-row">
-        <button type="button" className="secondary small" disabled={busy || pieces.length >= 20} onClick={() => setAdding(true)}>Adaugă piesă</button>
-        {!pieces.length && <span className="note">Nicio piesă adăugată. Folosește „Adaugă piesă”.</span>}
-      </div>
       {pieces.map((piece, index) => <fieldset className="piece-row" key={piece.id} disabled={busy}>
-        <legend>Piesa {index + 1}</legend><div className="piece-fields">
-          {([["pieceName", "Piesă"], ["code", "Cod"], ["brand", "Marcă"]] as const).map(([key, label]) => <label key={key}>{label} {index + 1}<input id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value, identification: key === "code" ? undefined : row.identification } : row))} /></label>)}
+        <div className="piece-line">
+          <span className="piece-no">{index + 1}.</span>
+          {([["pieceName", "Piesă"], ["code", "Cod"]] as const).map(([key, label]) => <input key={key} aria-label={`${label} ${index + 1}`} placeholder={label} id={key === "pieceName" ? `piece-name-${piece.id}` : undefined} maxLength={200} value={piece[key]} onChange={(e) => setPieces((rows) => rows.map((row) => row.id === piece.id ? { ...row, [key]: e.target.value, identification: key === "code" ? undefined : row.identification } : row))} />)}
+          <button type="button" className="secondary icon-button" aria-label={`Elimină piesa ${index + 1}`} title="Elimină piesa" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" /></svg>
+          </button>
         </div>
         {piece.identification && <SoloEvidence value={piece.identification} />}
-        {<button type="button" className="secondary" onClick={() => setPieces((rows) => rows.filter((row) => row.id !== piece.id))}>Elimină piesa {index + 1}</button>}
       </fieldset>)}
       <AddPieceModal isOpen={adding} setIsOpen={setAdding} onAdd={(piece) => {
         if (pieces.length >= 20) return false;

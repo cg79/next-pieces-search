@@ -248,6 +248,11 @@ async function tick(job: LocalJob) {
           password: account.password,
           savedSession: await loadSession(sessionScope),
           onSession: (session) => saveSession(sessionScope, session),
+          login: async (page) => {
+            // Built-in suppliers only; custom ones have no adapter and fall back to the operator.
+            const adapter = await import(`./src/server/parts-scraper/adapters/${task.siteId}/session`);
+            await adapter.login(page);
+          },
           cdpUrl: process.env.PARTS_CDP_URL || undefined,
           onNotice: (message) => addLog(job, `${label}: ${message}`),
           onAuthentication: async (deadline, signal, invalid) => {
