@@ -1,35 +1,36 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 // Refreshes the page when the worker changes something (SSE from /api/events).
-// EventSource reconnects automatically; no periodic page refresh is needed.
+// No timer: a change refreshes right away; changes that arrive while a refresh is rendering
+// are merged into ONE more refresh when it finishes, so refreshes never overlap.
 export default function LiveStatus() {
   const router = useRouter();
+  const [rendering, startTransition] = useTransition();
+  const dirty = useRef(false);
+  const busy = useRef(false);
+  const refresh = useRef(() => {});
+  refresh.current = () => {
+    if (document.hidden) return;
+    if (busy.current) { dirty.current = true; return; }
+    busy.current = true;
+    startTransition(() => router.refresh());
+  };
   useEffect(() => {
-    let last = 0;
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => {
-      if (document.hidden) return;
-      // At most one refresh per second; a trailing one catches the last change.
-      const wait = Math.max(0, last + 1000 - Date.now());
-      if (pending) return;
-      pending = setTimeout(() => {
-        pending = undefined;
-        if (document.hidden) return;
-        last = Date.now();
-        router.refresh();
-      }, wait);
-    };
+    if (rendering) return;
+    busy.current = false;
+    if (dirty.current) { dirty.current = false; refresh.current(); }
+  }, [rendering]);
+  useEffect(() => {
     const source = new EventSource("/api/events");
     // The server also sends a message on reconnect to catch changes missed offline.
-    source.onmessage = refresh;
-    const visible = () => !document.hidden && refresh();
+    source.onmessage = () => refresh.current();
+    const visible = () => !document.hidden && refresh.current();
     document.addEventListener("visibilitychange", visible);
     return () => {
       source.close();
-      clearTimeout(pending);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [router]);
+  }, []);
   return null;
 }

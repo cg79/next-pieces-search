@@ -41,6 +41,8 @@ interface BrowserOptions {
   cdpUrl?: string;
   onNotice?: (message: string) => Promise<void>;
 }
+const AUTO_LOGIN_COOLDOWN_MS = 10 * 60_000;
+const autoLoginAt = new Map<string, number>();
 export const AUTHENTICATION_TIMEOUT_MS = 5 * 60_000;
 const providers: Record<string, { entry: string; catalog: string }> = {
   eoriginal: {
@@ -347,7 +349,11 @@ export async function withHostedBrowser<T>(
           });
         }
         ready = await catalogReady(page, scope.siteId, 1500, scope.supplierUrl);
-        if (!ready && !scope.attached && options.login && scope.username && scope.password) {
+        // One automatic attempt per supplier per 10 minutes: suppliers lock accounts out after
+        // repeated sign-ins ("Prea multe încercări"), and a failed attempt would otherwise repeat for every piece.
+        const lastAttempt = autoLoginAt.get(scope.siteId) ?? 0;
+        if (!ready && !scope.attached && options.login && scope.username && scope.password && Date.now() - lastAttempt > AUTO_LOGIN_COOLDOWN_MS) {
+          autoLoginAt.set(scope.siteId, Date.now());
           // Try the stored credentials first; the operator wait below is the fallback
           // (captcha, device check, wrong password, custom suppliers without an adapter).
           try {

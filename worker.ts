@@ -248,11 +248,15 @@ async function tick(job: LocalJob) {
           password: account.password,
           savedSession: await loadSession(sessionScope),
           onSession: (session) => saveSession(sessionScope, session),
-          login: async (page) => {
-            // Built-in suppliers only; custom ones have no adapter and fall back to the operator.
-            const adapter = await import(`./src/server/parts-scraper/adapters/${task.siteId}/session`);
-            await adapter.login(page);
-          },
+          // Automatic sign-in only where it is allowed: materom and webcat sit behind a Cloudflare
+          // check that never passes, and repeated attempts get the account locked out.
+          // Custom suppliers have no adapter. All of them fall back to the operator.
+          login: task.siteId === "eoriginal"
+            ? async (page) => {
+              const adapter = await import(`./src/server/parts-scraper/adapters/${task.siteId}/session`);
+              await adapter.login(page);
+            }
+            : undefined,
           cdpUrl: process.env.PARTS_CDP_URL || undefined,
           onNotice: (message) => addLog(job, `${label}: ${message}`),
           onAuthentication: async (deadline, signal, invalid) => {

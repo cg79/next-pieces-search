@@ -447,6 +447,7 @@ export default async function Page({
                               actions={
                                 job.state === "finished" && (
                                   <StartButton
+                                    key="restart"
                                     runGuid={job.runGuid}
                                     code={code}
                                     ready={ready}
@@ -459,6 +460,7 @@ export default async function Page({
                               }
                               remove={
                                 <DeleteSearchButton
+                                  key="delete"
                                   runGuid={job.runGuid}
                                   code={code}
                                   disabled={

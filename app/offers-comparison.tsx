@@ -21,12 +21,9 @@ export default function OffersComparison({ offers, runGuid }: { offers: Offer[];
   const shown = useMemo(() => offers.filter((o) => (!stock || o.stock) && (!exact || o.match === "exact") &&
     (!brand || normalizeBrand(o.brand) === brand) && (!supplier || o.siteId === supplier) &&
     (days === "" || (deliveryDays(o.delivery) !== null && deliveryDays(o.delivery)! <= Number(days))))
-    .sort((a, b) => {
-      const rank = { exact: 0, other_brand: 1, review: 2 };
-      return rank[a.match] - rank[b.match] ||
-        Number(preferences.brands.includes(normalizeBrand(b.brand))) - Number(preferences.brands.includes(normalizeBrand(a.brand))) ||
-        Number(preferences.suppliers.includes(b.siteId)) - Number(preferences.suppliers.includes(a.siteId)) || compareOffers(a, b);
-    }), [offers, stock, exact, brand, supplier, days, preferences]);
+    // In-stock offers first, then cheapest first (offers without a price last).
+    // ponytail: compares raw prices; mixed currency/VAT offers are not converted.
+    .sort((a, b) => Number(b.stock) - Number(a.stock) || (a.price ?? Infinity) - (b.price ?? Infinity) || compareOffers(a, b)), [offers, stock, exact, brand, supplier, days, preferences]);
   const brandOptions = [{ value: "", label: "Toate mărcile" }, ...[...new Set(offers.map((o) => normalizeBrand(o.brand)).filter(Boolean))].sort().map((b) => ({ value: b, label: b }))];
   const supplierOptions = [{ value: "", label: "Toți furnizorii" }, ...[...new Map(offers.map((o) => [o.siteId, o.supplier])).entries()].map(([id, name]) => ({ value: id, label: name }))];
   return <section className="offer-comparison" aria-label="Compară ofertele">

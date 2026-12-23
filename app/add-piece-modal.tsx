@@ -26,7 +26,7 @@ export default function AddPieceModal({ isOpen, setIsOpen, onAdd }: { isOpen: bo
   }
   return (
     <ModalDlg title="Adaugă piesă" isOpen={isOpen} setIsOpen={setIsOpen} onAccept={accept} acceptButtonText="Adaugă" cancelButtonText="Renunță" acceptDisabled={!valid}>
-      <div className="piece-fields" onKeyDown={(e) => { if (e.key === "Enter" && valid) { e.preventDefault(); void accept().then((keep) => { if (keep !== false) setIsOpen(false); }); } }}>
+      <div className="piece-fields stacked" onKeyDown={(e) => { if (e.key === "Enter" && valid) { e.preventDefault(); void accept().then((keep) => { if (keep !== false) setIsOpen(false); }); } }}>
         {FIELDS.map(([key, label]) => (
           <label key={key}>
             {label}
